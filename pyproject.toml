@@ -12,6 +12,7 @@ authors = [
 ]
 requires-python = ">=3.11,<3.13"
 dependencies = [
+    "autogluon-tabular[catboost,lightgbm,xgboost]>=1.6.3",
     "catboost>=1.2.10",
     "chemprop>=2.1.0",
     "datasets>=3.0.0",
