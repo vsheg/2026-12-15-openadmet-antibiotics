@@ -1,0 +1,197 @@
+"""Idiomatic AutoGluon MultilabelPredictor (best_quality) with composable FeatureGenerators + AbstractModels."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import warnings
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from autogluon.tabular.configs.hyperparameter_configs import get_hyperparameter_config
+from custom_models import ChempropMPNNModel, OrdinalLGBMModel, TanimotoKernelModel
+
+from src.ag_featurizers import get_smiles_cache, make_mol_feature_generator
+from src.ag_multilabel import MultilabelPredictor
+from src.config import ID_COL, LOG10_TARGETS, MODELS_DIR, RAW_DATA_DIR, SMILES_COL
+from src.metrics import evaluate_oof, print_metrics_summary
+from src.resources import wait_for_resources
+from src.splits import load_splits
+
+warnings.filterwarnings("ignore")
+
+EXP_DIR = Path(__file__).resolve().parent
+MODEL_DIR = MODELS_DIR / "autogluon_abstractmodel_ensemble"
+PRESET = "best_quality"
+TIME_LIMIT_PER_LABEL = 1200  # 6 correlated targets x 20 min = ~2.0h total
+
+# Chain order: largest/broadest -> smallest/most-derived (hERG_Inhibition -> hERG_Tier; PPB_fu -> HLM -> MDCK)
+LABELS = [
+    "hERG_Inhibition",
+    "RPTEC_Cytotoxicity",
+    "PPB_fu",
+    "HLM_CLint",
+    "MDCK-MDR1_Papp",
+    "hERG_Tier",
+]
+PROBLEM_TYPES = [
+    "regression",
+    "regression",
+    "regression",
+    "regression",
+    "regression",
+    "multiclass",
+]
+EVAL_METRICS = [
+    "mean_absolute_error",
+    "mean_absolute_error",
+    "mean_absolute_error",
+    "mean_absolute_error",
+    "mean_absolute_error",
+    "mcc",
+]
+
+
+def build_hyperparameters(target: str) -> dict:
+    """AutoGluon zeroshot portfolio + custom AbstractModel families via idiomatic config dicts."""
+    hp = get_hyperparameter_config("zeroshot")
+    hp.pop("FASTAI", None)
+    hp[ChempropMPNNModel] = [
+        {
+            "use_chemeleon": False,
+            "loss": "mae",
+            "hidden_dim": 512,
+            "lr": 1e-3,
+            "ag_args": {"name_suffix": "Scratch", "priority": 200, "valid_stacker": False},
+        },
+        {
+            "use_chemeleon": True,
+            "loss": "mae",
+            "hidden_dim": 1024,
+            "lr": 3e-4,
+            "ag_args": {"name_suffix": "CheMeleon", "priority": 200, "valid_stacker": False},
+        },
+        {
+            "use_chemeleon": True,
+            "loss": "bounded_mae",
+            "target_name": target,
+            "hidden_dim": 1024,
+            "lr": 3e-4,
+            "ag_args": {
+                "name_suffix": "CheMeleonBounded",
+                "priority": 200,
+                "valid_stacker": False,
+                "problem_types": ["regression"],
+            },
+        },
+    ]
+    hp[TanimotoKernelModel] = [
+        {
+            "estimator": "svr",
+            "ag_args": {"name_suffix": "SVR", "priority": 200, "valid_stacker": False},
+        },
+        {
+            "estimator": "krr",
+            "ag_args": {
+                "name_suffix": "KRR",
+                "priority": 200,
+                "valid_stacker": False,
+                "problem_types": ["regression"],
+            },
+        },
+    ]
+    hp[OrdinalLGBMModel] = [
+        {
+            "ag_args": {
+                "name": "OrdinalLGBM",
+                "priority": 200,
+                "valid_stacker": False,
+                "problem_types": ["multiclass"],
+            }
+        }
+    ]
+    return hp
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--resume", action="store_true", help="Reuse existing saved per-label predictors."
+    )
+    parser.add_argument("--time-limit", type=int, default=TIME_LIMIT_PER_LABEL)
+    args = parser.parse_args()
+
+    os.environ["MPLCONFIGDIR"] = "/tmp/matplotlib"
+    os.environ["HOME"] = "/tmp"
+    if not args.resume and MODEL_DIR.exists():
+        shutil.rmtree(MODEL_DIR, ignore_errors=True)
+
+    splits = load_splits()
+    train_raw = pd.read_csv(RAW_DATA_DIR / "pharebio_train.csv")
+    train_df = train_raw[[SMILES_COL, *LABELS]].copy()
+    for c in LOG10_TARGETS:
+        train_df[c] = np.log10(train_df[c])
+
+    get_smiles_cache()
+    r = wait_for_resources(need_gpu=True, max_vram_pct=80.0, max_ram_pct=80.0)
+    print(
+        f"[{datetime.now():%Y-%m-%d %H:%M:%S}] AutoGluon MultilabelPredictor (presets={PRESET}, "
+        f"consider_labels_correlation=True, resume={args.resume}, 7 composable FeatureGenerators + "
+        f"zeroshot + 3 custom AbstractModels), time_limit={args.time_limit}s/label x {len(LABELS)} "
+        f"(RAM={r['ram_pct']:.1f}%, VRAM={r['gpu_vram_used_gb']:.1f}GB)",
+        flush=True,
+    )
+
+    multi = MultilabelPredictor(
+        labels=LABELS,
+        problem_types=PROBLEM_TYPES,
+        eval_metrics=EVAL_METRICS,
+        path=MODEL_DIR,
+        consider_labels_correlation=True,
+        verbosity=1,
+    ).fit(
+        train_data=train_df,
+        feature_generator_fn=make_mol_feature_generator,
+        hyperparameters_fn=build_hyperparameters,
+        time_limit_per_label=args.time_limit,
+        resume=args.resume,
+        presets=PRESET,
+        num_gpus=1,
+        ag_args_fit={"num_gpus": 1},
+    )
+
+    assert multi.oof_predictions is not None
+    oof_df = pd.concat(
+        [
+            train_raw[[ID_COL, SMILES_COL]].reset_index(drop=True),
+            multi.oof_predictions.reset_index(drop=True),
+        ],
+        axis=1,
+    )
+    metrics_df, headline = evaluate_oof(train_df, oof_df, splits)
+    print_metrics_summary(metrics_df)
+
+    oof_df.to_csv(EXP_DIR / "oof_predictions.csv", index=False)
+    metrics_df.to_csv(EXP_DIR / "metrics.csv", index=False)
+    (MODEL_DIR / "summary.json").write_text(
+        json.dumps(
+            {
+                "preset": PRESET,
+                "labels_order": LABELS,
+                "consider_labels_correlation": True,
+                "time_limit_per_label": TIME_LIMIT_PER_LABEL,
+                "headline": headline,
+                "targets": multi.fit_summary,
+                "leaderboards": multi.leaderboards,
+            },
+            indent=2,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
