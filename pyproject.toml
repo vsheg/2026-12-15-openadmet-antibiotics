@@ -1,20 +1,36 @@
-[project]
-name = "2026-12-15-openadmet-antibiotics"
-version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
-authors = [
-    { name = "Vsevolod Shegolev", email = "36817377+vsheg@users.noreply.github.com" }
-]
-requires-python = ">=3.14"
-dependencies = []
-
-[project.scripts]
-2026-12-15-openadmet-antibiotics = "_2026_12_15_openadmet_antibiotics:main"
-
-[tool.uv.build-backend]
-module-name = "_2026_12_15_openadmet_antibiotics"
-
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
+
+[project]
+name = "openadmet-antibiotics"
+version = "0.1.0"
+description = "OpenADMET x Phare Bio Antibiotic ADMET Blind Challenge"
+readme = "README.md"
+authors = [
+    { name = "Vsevolod Shegolev", email = "36817377+vsheg@users.noreply.github.com" },
+]
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "chemprop>=2.1.0",
+    "datasets>=3.0.0",
+    "numpy>=1.26.0",
+    "pandas>=2.2.0",
+    "scikit-learn>=1.5.0",
+    "scipy>=1.14.0",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=6.29.0",
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+
+[tool.uv.build-backend]
+module-name = "src"
+module-root = ""
+
+[tool.ruff]
+line-length = 99
+src = ["."]
