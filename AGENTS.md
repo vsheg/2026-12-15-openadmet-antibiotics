@@ -12,7 +12,7 @@ Modeling repository for the OpenADMET × Phare Bio Antibiotic ADMET Blind Challe
 
 Record every experiment in its own folder under `research/YYYY-MM-DD-experiment-name/` containing:
 
-- `README.md` (following the template below)
+- `README.md` (following the template below; log every HPO/optimization round as an entry in `# Lab journal`)
 - Experiment-specific scripts (e.g., `train.py`, `predict.py`)
 - `submission/` folder with the experiment's submission CSVs
 
