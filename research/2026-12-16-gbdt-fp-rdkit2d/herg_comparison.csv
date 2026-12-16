@@ -1,0 +1,13 @@
+strategy,method,source,postproc,oof_mcc,param1,param2
+blend_50_50_cls_tuned,direct_cls,blend_50_50,nested_cv_multipliers,0.5027132172086104,0.63,1.28
+cb_cls_tuned,direct_cls,cb,nested_cv_multipliers,0.4975349088300393,0.81,1.86
+blend_50_50_reg_nested_tuned,reg_inhibition,blend_50_50,nested_cv_thresholds,0.49691461945645565,38.1,43.6
+lgb_reg_nested_tuned,reg_inhibition,lgb,nested_cv_thresholds,0.4934083864715893,35.1,43.3
+cb_reg_nested_tuned,reg_inhibition,cb,nested_cv_thresholds,0.4926378053413813,39.7,45.4
+lgb_cls_tuned,direct_cls,lgb,nested_cv_multipliers,0.49082849905058396,0.75,1.37
+lgb_cls_raw,direct_cls,lgb,raw_argmax,0.490731396649411,,
+blend_cls_raw,direct_cls,blend_50_50,raw_argmax,0.4811365125172018,,
+cb_cls_raw,direct_cls,cb,raw_argmax,0.4787777822386123,,
+lgb_reg_fixed_30_70,reg_inhibition,lgb,fixed_30_70,0.46441044018429345,30.0,70.0
+blend_50_50_reg_fixed_30_70,reg_inhibition,blend_50_50,fixed_30_70,0.4591407970248116,30.0,70.0
+cb_reg_fixed_30_70,reg_inhibition,cb,fixed_30_70,0.4526985168655364,30.0,70.0
