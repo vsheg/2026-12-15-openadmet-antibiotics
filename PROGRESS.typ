@@ -1,0 +1,373 @@
+#import "@preview/lilaq:0.6.0" as lq
+
+#set page(paper: "a4", margin: 1.5cm)
+#set text(font: ("Inter", "DejaVu Sans"), size: 9pt, fill: rgb("#0f172a"))
+#set par(leading: 0.6em)
+
+// ── Single source of truth (add new experiments or LB scores here) ───────────
+#let dt(y, mo, d, h, mi) = datetime(year: y, month: mo, day: d, hour: h, minute: mi, second: 0)
+
+#let experiments = (
+  (
+    date: dt(2026, 12, 16, 8, 2),
+    name: "2026-12-16-chemprop-baseline",
+    cv: "5× scaffold",
+    reg_cv: 0.7970,
+    reg_lb: 0.81,
+    reg_lb_err: 0.011,
+    reg_lb_date: dt(2026, 12, 16, 8, 9),
+    clf_cv: 0.4609,
+    clf_lb: 0.35,
+    clf_lb_err: 0.022,
+    clf_lb_date: dt(2026, 12, 16, 8, 9),
+  ),
+  (
+    date: dt(2026, 12, 16, 9, 11),
+    name: "2026-12-16-tanimoto-kernel-svr-gp",
+    cv: "5-fold scaffold",
+    reg_cv: 0.7541,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5121,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+  (
+    date: dt(2026, 12, 16, 9, 28),
+    name: "2026-12-16-gbdt-fp-rdkit2d",
+    cv: "5-fold scaffold",
+    reg_cv: 0.7531,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5027,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+  (
+    date: dt(2026, 12, 16, 9, 34),
+    name: "2026-12-16-censored-bounded-mae",
+    cv: "5-fold scaffold",
+    reg_cv: 0.7696,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.4986,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+  (
+    date: dt(2026, 12, 16, 9, 36),
+    name: "2026-12-16-pretrained-mol-embeddings",
+    cv: "5-fold scaffold",
+    reg_cv: 0.7458,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5224,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+  (
+    date: dt(2026, 12, 16, 10, 36),
+    name: "2026-12-16-chemprop-mae-rdkit2d-chemeleon",
+    cv: "5-fold scaffold",
+    reg_cv: 0.7356,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5216,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+  (
+    date: dt(2026, 12, 16, 11, 2),
+    name: "2026-12-16-herg-tier-mcc-optimization",
+    cv: "5-fold scaffold",
+    reg_cv: none,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5371,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+  (
+    date: dt(2026, 12, 16, 12, 5),
+    name: "2026-12-16-autogluon-multifamily-ensemble",
+    cv: "5-fold scaffold",
+    reg_cv: 0.7009,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5396,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+  (
+    date: dt(2026, 12, 16, 18, 53),
+    name: "2026-12-16-autogluon-abstractmodel-ensemble",
+    cv: "8-fold AG CV",
+    reg_cv: 0.6693,
+    reg_lb: 0.71,
+    reg_lb_err: 0.0096,
+    reg_lb_date: dt(2026, 12, 16, 20, 21),
+    clf_cv: 0.5552,
+    clf_lb: 0.38,
+    clf_lb_err: 0.022,
+    clf_lb_date: dt(2026, 12, 16, 20, 22),
+  ),
+  (
+    date: dt(2026, 12, 17, 7, 13),
+    name: "2026-12-16-protein-similarity-sand-drugclip",
+    cv: "8-fold AG CV",
+    reg_cv: 0.6670,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5619,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+)
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+#let fmt(val, digits: 4) = {
+  if val == none { return "—" }
+  let s = str(calc.round(val, digits: digits))
+  if not s.contains(".") { s = s + "." }
+  let frac = s.split(".").at(1)
+  s + "0" * calc.max(0, digits - frac.len())
+}
+
+#let fmt-lb(val, err) = {
+  if val == none { return "—" }
+  fmt(val, digits: 2) + " ± " + str(err)
+}
+
+#let pareto-stair(xs, ys, minimize: true, end-x: none) = {
+  let px = ()
+  let py = ()
+  let best = none
+  for (x, y) in xs.zip(ys) {
+    if best == none or (minimize and y < best) or (not minimize and y > best) {
+      best = y
+    }
+    px.push(x)
+    py.push(best)
+  }
+  if end-x != none and px.len() > 0 and px.last() != end-x {
+    px.push(end-x)
+    py.push(best)
+  }
+  (px, py)
+}
+
+#let latest-date = experiments.last().date
+
+// Extract Track 1 (MA-RAE ↓) & Track 2 (MCC ↑) series
+#let reg-cv-rows = experiments.filter(e => e.reg_cv != none)
+#let reg-lb-rows = experiments.filter(e => e.reg_lb != none)
+#let clf-cv-rows = experiments.filter(e => e.clf_cv != none)
+#let clf-lb-rows = experiments.filter(e => e.clf_lb != none)
+
+#let best-reg-cv = calc.min(..reg-cv-rows.map(e => e.reg_cv))
+#let best-reg-lb = calc.min(..reg-lb-rows.map(e => e.reg_lb))
+#let best-clf-cv = calc.max(..clf-cv-rows.map(e => e.clf_cv))
+#let best-clf-lb = calc.max(..clf-lb-rows.map(e => e.clf_lb))
+
+#let (reg-cv-px, reg-cv-py) = pareto-stair(
+  reg-cv-rows.map(e => e.date),
+  reg-cv-rows.map(e => e.reg_cv),
+  minimize: true,
+  end-x: latest-date,
+)
+#let (reg-lb-px, reg-lb-py) = pareto-stair(
+  reg-lb-rows.map(e => e.reg_lb_date),
+  reg-lb-rows.map(e => e.reg_lb),
+  minimize: true,
+  end-x: latest-date,
+)
+#let (clf-cv-px, clf-cv-py) = pareto-stair(
+  clf-cv-rows.map(e => e.date),
+  clf-cv-rows.map(e => e.clf_cv),
+  minimize: false,
+  end-x: latest-date,
+)
+#let (clf-lb-px, clf-lb-py) = pareto-stair(
+  clf-lb-rows.map(e => e.clf_lb_date),
+  clf-lb-rows.map(e => e.clf_lb),
+  minimize: false,
+  end-x: latest-date,
+)
+
+#let col-cv = rgb("#0d9488")
+#let col-lb = rgb("#d97706")
+
+// ── Document Header ──────────────────────────────────────────────────────────
+#text(size: 15pt, weight: "bold")[OpenADMET × Phare Bio — Experiment Progress]
+#v(2pt)
+#text(size: 8.5pt, fill: rgb("#475569"))[
+  Track 1: ADME & RPTEC Regression (`MA-RAE` ↓) · Track 2: `hERG_Tier` Classification (`MCC` ↑) · Timestamps in UTC
+]
+#v(8pt)
+
+// ── Progress Table ───────────────────────────────────────────────────────────
+#table(
+  columns: (auto, 1fr, auto, auto, auto, auto, auto),
+  inset: (x: 6pt, y: 4.5pt),
+  align: (left, left, left, right, right, right, right),
+  stroke: (x, y) => (
+    bottom: if y == 0 { 1pt + rgb("#334155") } else { 0.4pt + rgb("#e2e8f0") },
+    top: if y == 0 { 1pt + rgb("#334155") } else { none },
+  ),
+  fill: (_, y) => if y == 0 { rgb("#f1f5f9") } else if calc.odd(y) { white } else { rgb("#f8fafc") },
+  table.header(
+    [*Date (UTC)*],
+    [*Experiment*],
+    [*CV*],
+    [*T1 CV (↓)*],
+    [*T1 LB (↓)*],
+    [*T2 CV (↑)*],
+    [*T2 LB (↑)*],
+  ),
+  ..experiments.map(e => {
+    let reg-cv-cell = if e.reg_cv == best-reg-cv { strong(text(fill: col-cv, fmt(e.reg_cv))) } else { fmt(e.reg_cv) }
+    let reg-lb-cell = if e.reg_lb == best-reg-lb { strong(text(fill: col-lb, fmt-lb(e.reg_lb, e.reg_lb_err))) } else { fmt-lb(e.reg_lb, e.reg_lb_err) }
+    let clf-cv-cell = if e.clf_cv == best-clf-cv { strong(text(fill: col-cv, fmt(e.clf_cv))) } else { fmt(e.clf_cv) }
+    let clf-lb-cell = if e.clf_lb == best-clf-lb { strong(text(fill: col-lb, fmt-lb(e.clf_lb, e.clf_lb_err))) } else { fmt-lb(e.clf_lb, e.clf_lb_err) }
+    (
+      e.date.display("[month]-[day] [hour]:[minute]"),
+      raw(e.name),
+      e.cv,
+      reg-cv-cell,
+      reg-lb-cell,
+      clf-cv-cell,
+      clf-lb-cell,
+    )
+  }).flatten()
+)
+
+#v(10pt)
+
+// ── Track 1 Plot (MA-RAE ↓) ──────────────────────────────────────────────────
+#align(center)[
+  #lq.diagram(
+    width: 15.6cm,
+    height: 5.8cm,
+    title: [Track 1 — ADME & RPTEC Regression (`MA-RAE`, lower is better)],
+    xlabel: [Date (UTC)],
+    ylabel: [MA-RAE (↓)],
+    ylim: (0.64, 0.84),
+    legend: (
+      position: top + right,
+      fill: white.transparentize(10%),
+      stroke: 0.5pt + rgb("#cbd5e1"),
+      radius: 2pt,
+    ),
+    lq.plot(
+      reg-cv-px,
+      reg-cv-py,
+      step: end,
+      mark: none,
+      stroke: (paint: col-cv, thickness: 1.6pt),
+      label: [Exp CV Pareto],
+    ),
+    lq.plot(
+      reg-cv-rows.map(e => e.date),
+      reg-cv-rows.map(e => e.reg_cv),
+      stroke: none,
+      mark: "o",
+      mark-size: 5.5pt,
+      color: col-cv,
+      label: [Exp CV],
+    ),
+    lq.plot(
+      reg-lb-px,
+      reg-lb-py,
+      step: end,
+      mark: none,
+      stroke: (paint: col-lb, thickness: 1.6pt, dash: "dashed"),
+      label: [LB Pareto],
+    ),
+    lq.plot(
+      reg-lb-rows.map(e => e.reg_lb_date),
+      reg-lb-rows.map(e => e.reg_lb),
+      yerr: reg-lb-rows.map(e => e.reg_lb_err),
+      stroke: none,
+      mark: "d",
+      mark-size: 6.5pt,
+      color: col-lb,
+      label: [Public LB (± SD)],
+    ),
+  )
+]
+
+#v(8pt)
+
+// ── Track 2 Plot (MCC ↑) ─────────────────────────────────────────────────────
+#align(center)[
+  #lq.diagram(
+    width: 15.6cm,
+    height: 5.8cm,
+    title: [Track 2 — `hERG_Tier` Classification (`MCC`, higher is better)],
+    xlabel: [Date (UTC)],
+    ylabel: [MCC (↑)],
+    ylim: (0.31, 0.59),
+    legend: (
+      position: left + top,
+      fill: white.transparentize(10%),
+      stroke: 0.5pt + rgb("#cbd5e1"),
+      radius: 2pt,
+    ),
+    lq.plot(
+      clf-cv-px,
+      clf-cv-py,
+      step: end,
+      mark: none,
+      stroke: (paint: col-cv, thickness: 1.6pt),
+      label: [Exp CV Pareto],
+    ),
+    lq.plot(
+      clf-cv-rows.map(e => e.date),
+      clf-cv-rows.map(e => e.clf_cv),
+      stroke: none,
+      mark: "o",
+      mark-size: 5.5pt,
+      color: col-cv,
+      label: [Exp CV],
+    ),
+    lq.plot(
+      clf-lb-px,
+      clf-lb-py,
+      step: end,
+      mark: none,
+      stroke: (paint: col-lb, thickness: 1.6pt, dash: "dashed"),
+      label: [LB Pareto],
+    ),
+    lq.plot(
+      clf-lb-rows.map(e => e.clf_lb_date),
+      clf-lb-rows.map(e => e.clf_lb),
+      yerr: clf-lb-rows.map(e => e.clf_lb_err),
+      stroke: none,
+      mark: "d",
+      mark-size: 6.5pt,
+      color: col-lb,
+      label: [Public LB (± SD)],
+    ),
+  )
+]
+
+#v(4pt)
+#text(size: 7.8pt, fill: rgb("#64748b"))[
+  _Note:_ Experiments up to `2026-12-16-autogluon-multifamily-ensemble` use the frozen 5-fold Murcko scaffold split; `2026-12-16-autogluon-abstractmodel-ensemble` and `2026-12-16-protein-similarity-sand-drugclip` use AutoGluon's internal 8-fold CV (~0.03–0.06 MA-RAE easier in absolute terms).
+]
