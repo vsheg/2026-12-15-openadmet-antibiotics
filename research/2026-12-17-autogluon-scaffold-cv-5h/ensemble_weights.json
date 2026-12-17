@@ -1,0 +1,80 @@
+{
+  "hERG_Inhibition": {
+    "best_model": "WeightedEnsemble_L3",
+    "n_models": 17,
+    "score_val": -12.089057922363281,
+    "weights": {
+      "UniMol2ResMLP512x3_BAG_L1": 0.3181818181818182,
+      "ChempropMPNNModelCheMeleon_BAG_L1": 0.09090909090909091,
+      "ChempropMPNNModelCheMeleonBounded_BAG_L1": 0.09090909090909091,
+      "NeuralNetTorch_BAG_L1": 0.045454545454545456,
+      "NeuralNetTorch_r79_BAG_L1": 0.13636363636363635,
+      "CatBoost_BAG_L2": 0.3181818181818182
+    }
+  },
+  "RPTEC_Cytotoxicity": {
+    "best_model": "WeightedEnsemble_L2",
+    "n_models": 41,
+    "score_val": -14.549230575561523,
+    "weights": {
+      "UniMol2ResMLP512x3_BAG_L1": 0.28,
+      "ChempropMPNNModelScratch_BAG_L1": 0.04,
+      "ChempropMPNNModelCheMeleon_BAG_L1": 0.04,
+      "ChempropMPNNModelCheMeleonBounded_BAG_L1": 0.16,
+      "TanimotoKernelModelSVR_BAG_L1": 0.12,
+      "XGBoost_BAG_L1": 0.04,
+      "NeuralNetTorch_r79_BAG_L1": 0.08,
+      "NeuralNetTorch_r22_BAG_L1": 0.24
+    }
+  },
+  "PPB_fu": {
+    "best_model": "WeightedEnsemble_L3",
+    "n_models": 52,
+    "score_val": -0.24546872079372406,
+    "weights": {
+      "UniMol2ResMLP512x3_BAG_L1": 0.19047619047619047,
+      "ChempropMPNNModelCheMeleon_BAG_L1": 0.2857142857142857,
+      "ChempropMPNNModelCheMeleonBounded_BAG_L1": 0.09523809523809523,
+      "NeuralNetTorch_BAG_L1": 0.23809523809523808,
+      "CatBoost_r137_BAG_L2": 0.19047619047619047
+    }
+  },
+  "HLM_CLint": {
+    "best_model": "WeightedEnsemble_L2",
+    "n_models": 72,
+    "score_val": -0.28159821033477783,
+    "weights": {
+      "UniMol2ResMLP512x3_BAG_L1": 0.16666666666666666,
+      "ChempropMPNNModelCheMeleon_BAG_L1": 0.25,
+      "ChempropMPNNModelCheMeleonBounded_BAG_L1": 0.2916666666666667,
+      "LightGBMXT_BAG_L1": 0.041666666666666664,
+      "NeuralNetTorch_BAG_L1": 0.08333333333333333,
+      "CatBoost_r69_BAG_L1": 0.16666666666666666
+    }
+  },
+  "MDCK-MDR1_Papp": {
+    "best_model": "WeightedEnsemble_L2",
+    "n_models": 80,
+    "score_val": -0.37859562039375305,
+    "weights": {
+      "UniMol2ResMLP512x3_BAG_L1": 0.25000000000000006,
+      "ChempropMPNNModelCheMeleonBounded_BAG_L1": 0.16666666666666669,
+      "TanimotoKernelModelSVR_BAG_L1": 0.04166666666666667,
+      "LightGBMXT_BAG_L1": 0.04166666666666667,
+      "CatBoost_BAG_L1": 0.16666666666666669,
+      "NeuralNetTorch_r22_BAG_L1": 0.16666666666666669,
+      "CatBoost_r49_BAG_L1": 0.16666666666666669
+    }
+  },
+  "hERG_Tier": {
+    "best_model": "WeightedEnsemble_L2",
+    "n_models": 46,
+    "score_val": 0.5422491157908588,
+    "weights": {
+      "CatBoost_r177_BAG_L1": 0.043478260869565216,
+      "LightGBM_r96_BAG_L1": 0.043478260869565216,
+      "NeuralNetTorch_r22_BAG_L1": 0.043478260869565216,
+      "XGBoost_r89_BAG_L1": 0.8695652173913043
+    }
+  }
+}

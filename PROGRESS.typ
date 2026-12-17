@@ -177,6 +177,19 @@
     clf_lb_err: none,
     clf_lb_date: none,
   ),
+  (
+    date: dt(2026, 12, 17, 20, 54),
+    name: "2026-12-17-autogluon-scaffold-cv-5h",
+    cv: "5-fold scaffold",
+    reg_cv: 0.6916,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5422,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
 )
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
