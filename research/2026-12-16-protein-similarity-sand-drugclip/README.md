@@ -57,6 +57,8 @@ Curated **14 human proteins (15 distinct binding sites)** spanning all 5 challen
 - 2026-12-17 08:29:23 `[Target 5/6 MDCK-MDR1_Papp]` 6028.2s, 74 models (+ 4 chained preds) → `WeightedEnsemble_L3` MAE `0.36787` (`RAE 0.6625`, `+0.0010` vs prior 2h `0.6615`), while still beating prior 2h by `-1.26%` in the blind-test novelty zone (`0.35–0.45` Tanimoto) and `-0.57%` on singleton scaffolds.
 - 2026-12-17 10:09:23 `[Target 6/6 hERG_Tier]` 6000.1s, 29 models (+ 5 chained preds) → `WeightedEnsemble_L2` (`XGBoost_BAG_L1`) MCC **`0.5619`** (`+0.0067` vs prior 2h `0.5552`), Accuracy `79.8%`, Macro-F1 `0.6521`. Total run: `10h 01m 10s`, `255` models trained, **Track 1 OOF MA-RAE `0.6670`**, **Track 2 OOF MCC `0.5619`**.
 - 2026-12-17 10:12:38 `predict.py` generated & verified both blind-test submissions (`2,789` rows, 0 NaN/Inf, strictly positive log10 targets, Pearson `r = 0.979–0.990` vs prior 2h run, `hERG_Tier` Tier 1 recovered `7.2% → 9.1%`).
+- 2026-12-17 08:29:00 UTC `[Leaderboard]` Track 1 Regression submitted: **`0.71 ± 0.0095`** MA-RAE (matches prior 2h AutoGluon `0.71 ± 0.0096` to 2 decimals with slightly tighter SD).
+- 2026-12-17 08:29:00 UTC `[Leaderboard]` Track 2 Classification submitted: **`0.36 ± 0.023`** MCC (`-0.02` vs prior 2h AutoGluon `0.38 ± 0.022`, `+0.01` vs Chemprop baseline `0.35 ± 0.022`).
 
 # Metrics
 
@@ -71,8 +73,8 @@ Curated **14 human proteins (15 distinct binding sites)** spanning all 5 challen
 | `hERG_Inhibition` (aux) | linear | 6,479 | 0.4857 | **0.4731** | **`-0.0126`** | **`-3.26%`** | 11.7416 | 19.0667 | 0.6263 | 0.7230 | `WeightedEnsemble_L3` |
 | `hERG_Tier` (Track 2) | 3-class | 6,479 | 0.5552 | **0.5619** | **`+0.0067`** | — | — | — | — | — | `WeightedEnsemble_L2` |
 
-- **Track 1 (ADME & RPTEC) OOF MA-RAE:** **`0.6670`** (fold mean `0.6690 ± 0.0131`, down from `0.6693`; avg **`-2.06%`** MAE reduction in the blind-test median novelty zone `0.35–0.45` Tanimoto).
-- **Track 2 (`hERG_Tier`) OOF MCC:** **`0.5619`** (fold mean `0.5619 ± 0.0185`, up from `0.5552`; Accuracy `0.7980`, Macro-F1 `0.6521`).
+- **Track 1 (ADME & RPTEC) OOF MA-RAE:** **`0.6670`** (fold mean `0.6690 ± 0.0131`, down from `0.6693`; avg **`-2.06%`** MAE reduction in the blind-test median novelty zone `0.35–0.45` Tanimoto) — **Blind LB: `0.71 ± 0.0095`** (`2026-12-17 08:29 UTC`, matching prior 2h `0.71 ± 0.0096`).
+- **Track 2 (`hERG_Tier`) OOF MCC:** **`0.5619`** (fold mean `0.5619 ± 0.0185`, up from `0.5552`; Accuracy `0.7980`, Macro-F1 `0.6521`) — **Blind LB: `0.36 ± 0.023`** (`2026-12-17 08:29 UTC`, vs prior 2h `0.38 ± 0.022`).
 
 ## Final Ensemble Composition (`WeightedEnsemble` Weights)
 
@@ -98,7 +100,9 @@ Curated **14 human proteins (15 distinct binding sites)** spanning all 5 challen
 # Conclusions and conjectures
 
 - **Protein-pocket 3D + bioactivity 2D representations specifically help where the blind test lives:** Across all 5 regression endpoints, SAND 2D + DrugCLIP 3D commanded **`18.3%–25.0%`** of total LightGBM split gain, and DrugCLIP 3D reduced Train→Test domain shift by **33%** (`-0.59 SD` vs `-0.88 SD` Morgan 2D). Consequently, gains over the prior 2h ensemble were **`2.5×` stronger in the blind-test median novelty zone (`0.35–0.45` Tanimoto, winning 5/5 endpoints, avg `-2.06%`)** and won **5/5 endpoints on singleton Murcko scaffolds** (`70.2%` of the blind test sits on unseen Murcko scaffolds!).
-- **Both tracks improved cleanly over the prior 2h baseline:** Track 1 OOF MA-RAE improved `0.6693 → 0.6670`, auxiliary `hERG_Inhibition` improved `0.4857 → 0.4731`, and Track 2 `hERG_Tier` jumped `+0.0067` (`0.5552 → 0.5619 MCC`) while recovering blind-test Tier 1 share from `7.2% → 9.1%`.
+- **Both tracks improved on internal CV, while blind LB confirms Track 2 random-CV overfitting (`0.71 ± 0.0095` reg, `0.36 ± 0.023` clf):**
+  - Track 1 held steady at **`0.71 ± 0.0095`** LB (ties prior 2h `0.71 ± 0.0096` within 2-decimal rounding, consistent with the `-0.0023` OOF gain `0.6693 → 0.6670`).
+  - Track 2 dropped `-0.02` on LB (`0.38 → 0.36 ± 0.023`) despite `+0.0067` higher random 8-fold CV (`0.5552 → 0.5619`), directly confirming that AutoGluon's random 8-fold CV selecting `100%` weight on a single L1 model (`XGBoost_BAG_L1`) overfits random splits under scaffold shift (`0.202` CV→LB gap).
 - **High-ROI next experiments uncovered by EDA during this run:**
   1. **Multi-space hybrid kernel (`40% Morgan + 40% SAND 512d + 20% DrugCLIP 128d`):** Prototype on the frozen 5-fold scaffold split slashed single-model kernel MA-RAE by **`-0.0617` (`0.8537 → 0.7920`)** — wiring this into `TanimotoKernelModel` will turn it into a first-class ensemble contributor.
   2. **All 44 kept PDB conformers (already cached in `sim_all`):** Pooling all 3 `hERG` PDBs raises SAND Spearman `0.37 → 0.43`, and kept alternate conformers jump 2–9× on `AGP (3KQ0)`, `CYP3A4 (4D6Z/5VC0)`, `CYP2C8 (2VN0)`, `CYP2C9 (5W0C/1OG5)`, `P-gp (7A6F)`, and `OAT1 (9J04)`.
