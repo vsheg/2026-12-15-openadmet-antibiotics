@@ -1,0 +1,70 @@
+{
+  "config": {
+    "smoke": false,
+    "epochs": 10,
+    "patience": 3,
+    "batch_size": 16,
+    "grad_accum": 2,
+    "eval_batch_size": 32,
+    "lora_r": 16,
+    "lora_alpha": 32.0,
+    "start_layer": 32,
+    "target_ffn": false,
+    "lr": 0.0003,
+    "head_lr": 0.001
+  },
+  "headline": {
+    "oof_ma_rae": 0.7501203109495762,
+    "oof_herg_mcc": 0.5236322581410245
+  },
+  "herg_mcc_breakdown": {
+    "reg_30_70": 0.4799,
+    "reg_nested_thresh": 0.5236,
+    "nested_thresholds": [
+      30.0,
+      47.2
+    ],
+    "cls_argmax": 0.5043,
+    "selected": "reg_nested_thresh"
+  },
+  "per_target": {
+    "RPTEC_Cytotoxicity": 0.8433,
+    "hERG_Inhibition": 0.5357,
+    "HLM_CLint": 0.8577,
+    "MDCK-MDR1_Papp": 0.7177,
+    "PPB_fu": 0.5817
+  },
+  "folds": [
+    {
+      "fold": 0,
+      "best_val_ma_rae": 0.7405,
+      "test_ma_rae": 0.7446,
+      "runtime_s": 853.6
+    },
+    {
+      "fold": 1,
+      "best_val_ma_rae": 0.7398,
+      "test_ma_rae": 0.7571,
+      "runtime_s": 848.4
+    },
+    {
+      "fold": 2,
+      "best_val_ma_rae": 0.7324,
+      "test_ma_rae": 0.7536,
+      "runtime_s": 837.6
+    },
+    {
+      "fold": 3,
+      "best_val_ma_rae": 0.7382,
+      "test_ma_rae": 0.7506,
+      "runtime_s": 840.8
+    },
+    {
+      "fold": 4,
+      "best_val_ma_rae": 0.7532,
+      "test_ma_rae": 0.7519,
+      "runtime_s": 852.3
+    }
+  ],
+  "runtime_s": 4236.6
+}

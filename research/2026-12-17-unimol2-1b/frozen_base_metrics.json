@@ -1,0 +1,145 @@
+{
+  "ridge300_UniMol2-1.1B CLS (1536d)": {
+    "ma_rae": 0.8454,
+    "mcc_30_70": 0.3966,
+    "per_target": {
+      "RPTEC_Cytotoxicity": 0.9288,
+      "hERG_Inhibition": 0.694,
+      "HLM_CLint": 0.9038,
+      "MDCK-MDR1_Papp": 0.8462,
+      "PPB_fu": 0.7029
+    }
+  },
+  "ridge300_UniMol2-1.1B Mean (1536d)": {
+    "ma_rae": 0.8189,
+    "mcc_30_70": 0.4107,
+    "per_target": {
+      "RPTEC_Cytotoxicity": 0.8918,
+      "hERG_Inhibition": 0.681,
+      "HLM_CLint": 0.8913,
+      "MDCK-MDR1_Papp": 0.8192,
+      "PPB_fu": 0.6734
+    }
+  },
+  "ridge300_UniMol2-1.1B CLS+Mean (3072d)": {
+    "ma_rae": 0.8432,
+    "mcc_30_70": 0.4139,
+    "per_target": {
+      "RPTEC_Cytotoxicity": 0.9343,
+      "hERG_Inhibition": 0.6852,
+      "HLM_CLint": 0.9107,
+      "MDCK-MDR1_Papp": 0.8401,
+      "PPB_fu": 0.6879
+    }
+  },
+  "ridge300_UniMol2-1.1B CLS + RDKit2D": {
+    "ma_rae": 0.8388,
+    "mcc_30_70": 0.4124,
+    "per_target": {
+      "RPTEC_Cytotoxicity": 0.9295,
+      "hERG_Inhibition": 0.6799,
+      "HLM_CLint": 0.8942,
+      "MDCK-MDR1_Papp": 0.839,
+      "PPB_fu": 0.6926
+    }
+  },
+  "ridge300_UniMol2-1.1B CLS+Mean + RDKit2D": {
+    "ma_rae": 0.8383,
+    "mcc_30_70": 0.4276,
+    "per_target": {
+      "RPTEC_Cytotoxicity": 0.9368,
+      "hERG_Inhibition": 0.6773,
+      "HLM_CLint": 0.9012,
+      "MDCK-MDR1_Papp": 0.8308,
+      "PPB_fu": 0.6845
+    }
+  },
+  "frozen_unimol2_pure": {
+    "oof_ma_rae": 0.7307334525625271,
+    "oof_herg_mcc": 0.5053955027456981,
+    "herg_thresholds": [
+      29.4,
+      57.6
+    ],
+    "per_target": {
+      "RPTEC_Cytotoxicity": 0.824,
+      "hERG_Inhibition": 0.5176,
+      "HLM_CLint": 0.8472,
+      "MDCK-MDR1_Papp": 0.7086,
+      "PPB_fu": 0.5431
+    }
+  },
+  "frozen_unimol2_plus_2d": {
+    "oof_ma_rae": 0.7234620698872809,
+    "oof_herg_mcc": 0.518128657294131,
+    "herg_thresholds": [
+      30.4,
+      50.4
+    ],
+    "per_target": {
+      "RPTEC_Cytotoxicity": 0.8188,
+      "hERG_Inhibition": 0.5141,
+      "HLM_CLint": 0.8405,
+      "MDCK-MDR1_Papp": 0.6998,
+      "PPB_fu": 0.5347
+    }
+  },
+  "heads_summary": {
+    "ridge_pure_ma_rae": 0.8164,
+    "ridge_2d_ma_rae": 0.8106,
+    "mlp_pure_ma_rae": 0.731,
+    "mlp_2d_ma_rae": 0.7258,
+    "lgbm_2d_ma_rae": 0.7667,
+    "herg_logreg_2d_mcc": 0.4556,
+    "blend_weights_pure": {
+      "RPTEC_Cytotoxicity": [
+        0.1348,
+        0.8652
+      ],
+      "hERG_Inhibition": [
+        0.0061,
+        0.9939
+      ],
+      "HLM_CLint": [
+        0.1098,
+        0.8902
+      ],
+      "MDCK-MDR1_Papp": [
+        0.0988,
+        0.9012
+      ],
+      "PPB_fu": [
+        0.044,
+        0.956
+      ]
+    },
+    "blend_weights_2d": {
+      "RPTEC_Cytotoxicity": [
+        0.0007,
+        0.6843,
+        0.315
+      ],
+      "hERG_Inhibition": [
+        0.0,
+        0.9773,
+        0.0227
+      ],
+      "HLM_CLint": [
+        0.0089,
+        0.7336,
+        0.2574
+      ],
+      "MDCK-MDR1_Papp": [
+        0.0,
+        0.8378,
+        0.1622
+      ],
+      "PPB_fu": [
+        0.0249,
+        0.9187,
+        0.0564
+      ]
+    },
+    "runtime_s": 385.0
+  }
+}

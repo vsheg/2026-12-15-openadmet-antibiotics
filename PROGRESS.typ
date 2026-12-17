@@ -130,10 +130,49 @@
     name: "2026-12-16-protein-similarity-sand-drugclip",
     cv: "8-fold AG CV",
     reg_cv: 0.6670,
+    reg_lb: 0.71,
+    reg_lb_err: 0.0095,
+    reg_lb_date: dt(2026, 12, 17, 8, 29),
+    clf_cv: 0.5619,
+    clf_lb: 0.36,
+    clf_lb_err: 0.023,
+    clf_lb_date: dt(2026, 12, 17, 8, 29),
+  ),
+  (
+    date: dt(2026, 12, 17, 8, 51),
+    name: "2026-12-17-unimol2-1b (frozen+2D base)",
+    cv: "5-fold scaffold",
+    reg_cv: 0.7235,
     reg_lb: none,
     reg_lb_err: none,
     reg_lb_date: none,
-    clf_cv: 0.5619,
+    clf_cv: 0.5181,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+  (
+    date: dt(2026, 12, 17, 10, 5),
+    name: "2026-12-17-unimol2-1b (LoRA 3D base)",
+    cv: "5-fold scaffold",
+    reg_cv: 0.7501,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5236,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
+  (
+    date: dt(2026, 12, 17, 12, 7),
+    name: "2026-12-17-unimol2-1b (AG 2h ensemble)",
+    cv: "8-fold AG CV",
+    reg_cv: 0.6698,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5597,
     clf_lb: none,
     clf_lb_err: none,
     clf_lb_date: none,
@@ -172,7 +211,15 @@
   (px, py)
 }
 
-#let latest-date = experiments.last().date
+#let latest-date = {
+  let m = none
+  for e in experiments {
+    for d in (e.date, e.reg_lb_date, e.clf_lb_date) {
+      if d != none and (m == none or d > m) { m = d }
+    }
+  }
+  m
+}
 
 // Extract Track 1 (MA-RAE ↓) & Track 2 (MCC ↑) series
 #let reg-cv-rows = experiments.filter(e => e.reg_cv != none)

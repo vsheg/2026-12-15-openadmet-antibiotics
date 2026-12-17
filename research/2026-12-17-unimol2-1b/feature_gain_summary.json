@@ -1,0 +1,56 @@
+{
+  "hERG_Inhibition": {
+    "Uni-Mol2 1.1B": 5.0,
+    "SAND 2D": 6.1,
+    "DrugCLIP 3D": 7.97,
+    "Chained Preds": 0.0,
+    "RDKit2D": 32.98,
+    "ChemBERTa+MoLF": 8.5,
+    "Morgan+MACCS": 39.45
+  },
+  "RPTEC_Cytotoxicity": {
+    "Uni-Mol2 1.1B": 13.77,
+    "SAND 2D": 11.41,
+    "DrugCLIP 3D": 8.51,
+    "Chained Preds": 0.91,
+    "RDKit2D": 21.42,
+    "ChemBERTa+MoLF": 17.93,
+    "Morgan+MACCS": 26.04
+  },
+  "PPB_fu": {
+    "Uni-Mol2 1.1B": 10.76,
+    "SAND 2D": 8.59,
+    "DrugCLIP 3D": 7.99,
+    "Chained Preds": 15.23,
+    "RDKit2D": 26.44,
+    "ChemBERTa+MoLF": 10.81,
+    "Morgan+MACCS": 20.19
+  },
+  "HLM_CLint": {
+    "Uni-Mol2 1.1B": 14.02,
+    "SAND 2D": 12.24,
+    "DrugCLIP 3D": 8.55,
+    "Chained Preds": 9.13,
+    "RDKit2D": 15.4,
+    "ChemBERTa+MoLF": 17.42,
+    "Morgan+MACCS": 23.23
+  },
+  "MDCK-MDR1_Papp": {
+    "Uni-Mol2 1.1B": 11.07,
+    "SAND 2D": 8.96,
+    "DrugCLIP 3D": 7.31,
+    "Chained Preds": 12.87,
+    "RDKit2D": 18.79,
+    "ChemBERTa+MoLF": 14.01,
+    "Morgan+MACCS": 27.0
+  },
+  "hERG_Tier": {
+    "Uni-Mol2 1.1B": 8.51,
+    "SAND 2D": 7.83,
+    "DrugCLIP 3D": 6.75,
+    "Chained Preds": 39.71,
+    "RDKit2D": 8.48,
+    "ChemBERTa+MoLF": 12.34,
+    "Morgan+MACCS": 16.38
+  }
+}
