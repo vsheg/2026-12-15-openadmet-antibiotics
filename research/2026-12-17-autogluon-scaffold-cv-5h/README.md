@@ -28,6 +28,7 @@ Prior AutoGluon `MultilabelPredictor` runs used random 8-fold CV (`0.6693 → 0.
 - 2026-12-17 22:46:56 `[Target 5/6 MDCK-MDR1_Papp]` 4057.3s, 80 models → `WeightedEnsemble_L2` MAE **`0.3786`** (**`RAE 0.6818`**, new all-time scaffold record vs prior `0.6857`).
 - 2026-12-17 23:54:23 `[Target 6/6 hERG_Tier]` 4047.2s, 46 models → `WeightedEnsemble_L2` (genuine 4-family ensemble: `XGBoost_r89` + `CatBoost_r177` + `LightGBM_r96` + `NeuralNetTorch_r22`) MCC **`0.5422`** (new all-time 5-fold scaffold record vs prior `0.5396`!).
 - 2026-12-17 23:56:06 `predict.py` generated and strictly verified both blind-test submissions (`submission/adme_rptec.csv` and `submission/herg.csv`, `2,789` rows each, `0` NaN/Inf).
+- 2026-12-17 20:57:00 UTC Blind leaderboard evaluation received: Track 1 **`0.72 ± 0.0091`** MA-RAE (within 1 SE of prior `0.71 ± 0.0095`), Track 2 **`0.39 ± 0.022`** MCC (**new all-time blind-LB record**, `+0.03` vs prior `0.36` and `+0.01` vs prior best `0.38`).
 
 # Metrics
 
@@ -44,6 +45,7 @@ Prior AutoGluon `MultilabelPredictor` runs used random 8-fold CV (`0.6693 → 0.
 
 - **Track 1 (ADME & RPTEC) 5-Fold Scaffold OOF MA-RAE:** **`0.6916`** (fold mean `0.6929 ± 0.0115`; **`-0.0093`** vs prior scaffold record `0.7009`, `-0.0319` vs best single base model `Frozen Uni-Mol2 1.1B + 2D` `0.7235`).
 - **Track 2 (`hERG_Tier`) 5-Fold Scaffold OOF MCC:** **`0.5422`** (fold mean `0.5428 ± 0.0140`; **`+0.0026`** vs prior scaffold record `0.5396`, Accuracy `0.7904`, Macro-F1 `0.6267`).
+- **Blind Leaderboard (`2026-12-17 20:57 UTC`):** Track 1 **`0.72 ± 0.0091`** MA-RAE | Track 2 **`0.39 ± 0.022`** MCC (**new all-time LB best**).
 
 ## Final Ensemble Composition (`WeightedEnsemble` Weights)
 
