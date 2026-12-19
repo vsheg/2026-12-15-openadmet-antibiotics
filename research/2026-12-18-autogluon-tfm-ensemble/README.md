@@ -37,6 +37,7 @@ Adding 2025–2026 **Tabular Foundation Models (TFMs)** and TabArena neural arch
 - 2026-12-18 22:36:31 Resumed seamlessly via `train.py --resume --time-limit 7000` (zero lost work; all 5 completed regression predictors reloaded and chained into `hERG_Tier`).
 - 2026-12-19 00:36:40 `[Target 6/6 hERG_Tier]` `6999.9s`, `69` models → `WeightedEnsemble_L2` MCC **`0.5408`** (`0.5411 ± 0.0180`; `RealMLP_r9` `0.5392` #2 L1, `TabPFN-2.6 L2` `0.5384` #1 L2 stacker). Full Track 1 OOF MA-RAE: **`0.6906`** (**new all-time strict 5-fold scaffold-CV record**).
 - 2026-12-19 00:41:39 Ran `predict.py` (`4m 43s`): generated and strictly verified both `submission/adme_rptec.csv` and `submission/herg.csv` (`2,789` rows each, `0` NaN/Inf).
+- 2026-12-18 21:55:00 UTC Blind leaderboard evaluation received: Track 1 **`0.72 ± 0.0092`** MA-RAE, Track 2 **`0.40 ± 0.022`** MCC (**new all-time public LB record**, `+0.01` over prior best `0.39 ± 0.022`).
 
 # Metrics
 
@@ -51,6 +52,8 @@ Strict **5-fold frozen Murcko scaffold CV** (`groups="scaffold_fold"`, `num_bag_
 | **Track 1 MA-RAE** | **4-endpt** | **6,509** | 0.6916 | 0.6922 | **0.6906** (`0.6919 ± 0.0120`) | **-0.0010 (Record)** | — | — |
 | `hERG_Inhibition` *(aux)* | linear | 6,479 | 0.4871 | **0.4853** | 0.4854 | +0.0001 | **0.6160** | **0.7135** |
 | **Track 2 `hERG_Tier` MCC** | **3-class** | **6,479** | 0.5422 | **0.5448** | 0.5408 (`0.5411 ± 0.0180`) | -0.0040 | Acc `0.7901` | F1 `0.6223` |
+
+- **Blind Leaderboard (`2026-12-18 21:55 UTC`):** Track 1 **`0.72 ± 0.0092`** MA-RAE | Track 2 **`0.40 ± 0.022`** MCC (**new public LB record**).
 
 ### Final Winning Ensemble Composition (`WeightedEnsemble` Weights)
 

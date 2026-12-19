@@ -41,6 +41,7 @@ Explicit 3D physics-based protein–ligand docking with **GNINA** (saving up to 
 - 2026-12-18 06:42:48 Launched Stage 4 (`train.py --time-limit 2700`, `4.50h` total) on frozen 5-fold Murcko scaffold CV.
 - 2026-12-18 11:13:20 Stage 4 finished (`4h 30m 38s`, 46 min ahead of the 12:00 deadline): Track 1 OOF MA-RAE **`0.6922`** (`± 0.0121`), Track 2 OOF MCC **`0.5448`** (`± 0.0232`, **new all-time strict 5-fold scaffold-CV record**).
 - 2026-12-18 11:15:04 Ran `predict.py` (`1m 24s`): generated and strictly verified both `submission/adme_rptec.csv` and `submission/herg.csv` (`2,789` rows each, `0` NaN/Inf, valid linear scales & calibrated hERG tiers).
+- 2026-12-18 09:14:00 UTC Blind leaderboard evaluation received: Track 1 **`0.72 ± 0.0091`** MA-RAE (`09:13 UTC`, identical to prior 5h scaffold-CV run `0.72 ± 0.0091`), Track 2 **`0.38 ± 0.022`** MCC (`09:14 UTC`, within 0.5 SE of prior best `0.39 ± 0.022`).
 
 # Metrics
 
@@ -55,6 +56,8 @@ Strict **5-fold frozen Murcko scaffold CV** (`groups="scaffold_fold"`, `num_bag_
 | **Track 1 MA-RAE** | **4-endpt** | **6,509** | **0.6916** | **0.6922** (`0.6935 ± 0.0121`) | +0.0006 | — | — |
 | `hERG_Inhibition` *(aux)* | linear | 6,479 | 0.4871 | **0.4853** | **-0.0018** | 0.7088 | `WeightedEnsemble_L3` |
 | **Track 2 `hERG_Tier` MCC** | **3-class** | **6,479** | 0.5422 | **0.5448** (`0.5457 ± 0.0232`) | **+0.0026** | Acc `0.791`, F1 `0.6288` | `WeightedEnsemble_L2` |
+
+- **Blind Leaderboard (`2026-12-18 09:13–09:14 UTC`):** Track 1 **`0.72 ± 0.0091`** MA-RAE (`09:13 UTC`) | Track 2 **`0.38 ± 0.022`** MCC (`09:14 UTC`).
 
 ### Docked vs. Vacuum Uni-Mol2 1.1B Ensemble Weights (AutoGluon Selection)
 
@@ -83,7 +86,7 @@ Strict **5-fold frozen Murcko scaffold CV** (`groups="scaffold_fold"`, `num_bag_
 
 # Conclusions and conjectures
 
-1. **Direct structural win on hERG (`0.5448` MCC / `0.4853` RAE — new all-time strict scaffold-CV records):** Docking all 9,298 molecules directly into the human cryo-EM `hERG_KCNH2` pore (`8ZYP`) yielded a `+0.415` single-feature Spearman correlation (`cnn_aff_mean_top5`), captured `26.8%` of LGBM split gain on `hERG_Inhibition`, improved chained `hERG_Inhibition` RAE by `-0.0018`, and lifted Track 2 `hERG_Tier` MCC from `0.5422` to **`0.5448` (+0.0026)**.
+1. **Direct structural win on hERG CV (`0.5448` MCC / `0.4853` RAE — new all-time strict scaffold-CV records) and consistent blind-LB performance:** Docking all 9,298 molecules directly into the human cryo-EM `hERG_KCNH2` pore (`8ZYP`) yielded a `+0.415` single-feature Spearman correlation (`cnn_aff_mean_top5`), captured `26.8%` of LGBM split gain on `hERG_Inhibition`, improved chained `hERG_Inhibition` RAE by `-0.0018`, and lifted Track 2 `hERG_Tier` CV MCC from `0.5422` to **`0.5448` (+0.0026)**. On the blind leaderboard, Track 1 matched the prior 5h scaffold-CV run (`0.72 ± 0.0091`) and Track 2 scored `0.38 ± 0.022` (within `0.5 SE` of `0.39 ± 0.022`, reflecting the large `±0.022` test-set bootstrap SE on 3-class MCC and the fact that `hERG_Tier` stopped at `83.3%` CatBoost without XGBoost/LGBM diversity in the 4.5h budget).
 2. **GNINA-docked poses decisively beat vacuum conformers inside Uni-Mol2 1.1B:** `UniMol2DockedResMLP512x3_BAG_L1` outweighted vacuum `UniMol2ResMLP512x3_BAG_L1` on **5 of 6 endpoints** and ranked as the **#1 single model overall** on both `MDCK-MDR1_Papp` (`34.8%` vs `0%`) and `RPTEC_Cytotoxicity` (`28.0%` vs `24.0%`).
 3. **40-pose Boltzmann ensembles beat single Top-1 docking poses across all 6 endpoints:** E.g., `PPB_fu` Spearman jumped from `+0.349` (Top-1) to `+0.397` (`vina_boltz40`), and `MDCK` jumped from `+0.330` to `+0.357`.
 4. **Why Track 1 MA-RAE tied (`0.6922` vs `0.6916`) despite strong feature uptake:** Two factors explain the slight `+0.0006` gap: (a) **10% shorter AutoGluon budget** (`2700s/label` vs `3000s/label`, so `RPTEC` / `MDCK` / `HLM` stopped at `WeightedEnsemble_L2` rather than finishing full L2 GBDT/CatBoost stackers), and (b) `PPB_fu` and `HLM_CLint` are multi-site/multi-isoform assays where we docked 1 site (`HSA_ALB_Site1`, `CYP3A4`) within the 6h docking budget while missing `HSA_ALB_Site2`, `AGP_ORM`, `CYP2D6`, and `CYP2C9`.
