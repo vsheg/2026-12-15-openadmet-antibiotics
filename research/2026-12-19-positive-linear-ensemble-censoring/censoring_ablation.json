@@ -1,0 +1,27 @@
+{
+  "without_censoring_marae": 0.69774,
+  "with_censoring_marae": 0.68186,
+  "delta_marae": -0.01588,
+  "per_endpoint": {
+    "HLM_CLint": {
+      "without_censoring": 0.82292,
+      "with_censoring": 0.79489,
+      "delta": -0.02803
+    },
+    "MDCK-MDR1_Papp": {
+      "without_censoring": 0.67623,
+      "with_censoring": 0.66133,
+      "delta": -0.01491
+    },
+    "PPB_fu": {
+      "without_censoring": 0.48647,
+      "with_censoring": 0.47909,
+      "delta": -0.00738
+    },
+    "RPTEC_Cytotoxicity": {
+      "without_censoring": 0.80532,
+      "with_censoring": 0.79211,
+      "delta": -0.01321
+    }
+  }
+}

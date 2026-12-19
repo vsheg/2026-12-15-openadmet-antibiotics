@@ -1,0 +1,162 @@
+[
+  {
+    "backbone": "CheMeleon",
+    "method": "C2_Bounded_MAE_w025",
+    "rae_raw": 0.7296675,
+    "rae_trunc_median": 0.7331675,
+    "rae_spline_l1": 0.7258225,
+    "best_rae": 0.7242275
+  },
+  {
+    "backbone": "CheMeleon",
+    "method": "C0_Uncensored_MAE",
+    "rae_raw": 0.727795,
+    "rae_trunc_median": 0.7369375,
+    "rae_spline_l1": 0.727255,
+    "best_rae": 0.7263
+  },
+  {
+    "backbone": "CheMeleon",
+    "method": "C4_Laplace_Tobit_MLE",
+    "rae_raw": 0.79776,
+    "rae_trunc_median": 0.8207275,
+    "rae_spline_l1": 0.743305,
+    "best_rae": 0.743305
+  },
+  {
+    "backbone": "CheMeleon",
+    "method": "C5_Gaussian_Tobit_MLE",
+    "rae_raw": 0.9018275,
+    "rae_trunc_median": 0.937915,
+    "rae_spline_l1": 0.790745,
+    "best_rae": 0.79024
+  },
+  {
+    "backbone": "LightGBM",
+    "method": "C0_Uncensored_MAE",
+    "rae_raw": 0.7531025,
+    "rae_trunc_median": 0.7741875,
+    "rae_spline_l1": 0.743925,
+    "best_rae": 0.743925
+  },
+  {
+    "backbone": "LightGBM",
+    "method": "C6a_Hurdle_Prob_Aug",
+    "rae_raw": 0.747215,
+    "rae_trunc_median": 0.7671250000000001,
+    "rae_spline_l1": 0.7449975,
+    "best_rae": 0.744525
+  },
+  {
+    "backbone": "LightGBM",
+    "method": "C1_Naive_Bound_L1",
+    "rae_raw": 0.786145,
+    "rae_trunc_median": 0.802415,
+    "rae_spline_l1": 0.7594125,
+    "best_rae": 0.7589425000000001
+  },
+  {
+    "backbone": "LightGBM",
+    "method": "C6b_EM_Tobit_Impute",
+    "rae_raw": 0.8399675,
+    "rae_trunc_median": 0.8594825,
+    "rae_spline_l1": 0.77599,
+    "best_rae": 0.7758349999999999
+  },
+  {
+    "backbone": "LightGBM",
+    "method": "C5_Gaussian_Tobit_MLE",
+    "rae_raw": 0.9341425,
+    "rae_trunc_median": 0.9487125000000001,
+    "rae_spline_l1": 0.7791049999999999,
+    "best_rae": 0.7791049999999999
+  },
+  {
+    "backbone": "LightGBM",
+    "method": "C2_Bounded_MAE_w025",
+    "rae_raw": 0.9940249999999999,
+    "rae_trunc_median": 0.8884125,
+    "rae_spline_l1": 0.8309599999999999,
+    "best_rae": 0.8309599999999999
+  },
+  {
+    "backbone": "LightGBM",
+    "method": "C3_Bounded_MAE_w100",
+    "rae_raw": 1.2837524999999999,
+    "rae_trunc_median": 0.934075,
+    "rae_spline_l1": 0.832045,
+    "best_rae": 0.832045
+  },
+  {
+    "backbone": "LightGBM",
+    "method": "C4_Laplace_Tobit_MLE",
+    "rae_raw": 1.7795050000000001,
+    "rae_trunc_median": 1.00023,
+    "rae_spline_l1": 0.850495,
+    "best_rae": 0.850495
+  },
+  {
+    "backbone": "UniMol2DockMLP",
+    "method": "C6a_Hurdle_Prob_Aug",
+    "rae_raw": 0.72899,
+    "rae_trunc_median": 0.7382425,
+    "rae_spline_l1": 0.72719,
+    "best_rae": 0.7267375
+  },
+  {
+    "backbone": "UniMol2DockMLP",
+    "method": "C2_Bounded_MAE_w025",
+    "rae_raw": 0.7321725,
+    "rae_trunc_median": 0.7425625,
+    "rae_spline_l1": 0.729,
+    "best_rae": 0.7284575
+  },
+  {
+    "backbone": "UniMol2DockMLP",
+    "method": "C0_Uncensored_MAE",
+    "rae_raw": 0.728845,
+    "rae_trunc_median": 0.7393325,
+    "rae_spline_l1": 0.72933,
+    "best_rae": 0.7286675
+  },
+  {
+    "backbone": "UniMol2DockMLP",
+    "method": "C3_Bounded_MAE_w100",
+    "rae_raw": 0.773365,
+    "rae_trunc_median": 0.7734225,
+    "rae_spline_l1": 0.7388575,
+    "best_rae": 0.738855
+  },
+  {
+    "backbone": "UniMol2DockMLP",
+    "method": "C1_Naive_Bound_L1",
+    "rae_raw": 0.779145,
+    "rae_trunc_median": 0.776135,
+    "rae_spline_l1": 0.74571,
+    "best_rae": 0.74571
+  },
+  {
+    "backbone": "UniMol2DockMLP",
+    "method": "C6b_EM_Tobit_Impute",
+    "rae_raw": 0.7914325,
+    "rae_trunc_median": 0.79754,
+    "rae_spline_l1": 0.7471375,
+    "best_rae": 0.7471375
+  },
+  {
+    "backbone": "UniMol2DockMLP",
+    "method": "C4_Laplace_Tobit_MLE",
+    "rae_raw": 0.792325,
+    "rae_trunc_median": 0.803225,
+    "rae_spline_l1": 0.74786,
+    "best_rae": 0.747695
+  },
+  {
+    "backbone": "UniMol2DockMLP",
+    "method": "C5_Gaussian_Tobit_MLE",
+    "rae_raw": 0.8579025,
+    "rae_trunc_median": 0.8967999999999999,
+    "rae_spline_l1": 0.76214,
+    "best_rae": 0.76214
+  }
+]

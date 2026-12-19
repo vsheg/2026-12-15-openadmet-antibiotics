@@ -1,0 +1,90 @@
+{
+  "best_track1_method": "15_PosLinear_L1_Intercept_Top12",
+  "best_track2_method": "06_StrictlyPos_LogLoss_Simplex_All",
+  "weights": {
+    "hERG_Inhibition": {
+      "UniMol2Dock_MultiTask_C2": 0.3274,
+      "UniMol2Vac_MultiTask_C2": 0.2163,
+      "RealMLP_r9_Dense": 0.1233,
+      "TabPFN26_Top300": 0.0986,
+      "TabPFN26_Dense": 0.0981,
+      "UniMol2Dock_MultiTask": 0.0861,
+      "UniMol2DockMLP_L1": 0.0372,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.0256,
+      "TabPFN26_Full": 0.0166,
+      "UniMol2Full_MultiTask_C2": 0.015
+    },
+    "RPTEC_Cytotoxicity": {
+      "UniMol2Vac_MultiTask_C2": 0.224,
+      "CheMeleon_C2_Bounded_MAE_w025": 0.1971,
+      "UniMol2Dock_MultiTask_C2": 0.1858,
+      "CheMeleon_Single_C2_Aux": 0.1638,
+      "CheMeleon_MultiTask_C2_Aux": 0.1479,
+      "UniMol2VacMLP_L1": 0.0398,
+      "TabM_r184": 0.0362,
+      "LightGBM_XT_L1": 0.0333,
+      "UniMol2Full_MultiTask_C2": 0.0322,
+      "TabM_r99": 0.0062,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.0054,
+      "UniMol2DockMLP_C6a_Hurdle_Prob_Aug": 0.0044,
+      "UniMol2DockMLP_WideHuber": 0.0025
+    },
+    "PPB_fu": {
+      "CheMeleon_C2_Bounded_MAE_w025": 0.2159,
+      "CheMeleon_MultiTask_C2_Aux": 0.1217,
+      "UniMol2VacMLP_L1": 0.1196,
+      "CheMeleon_Single_C2_Aux": 0.1137,
+      "UniMol2Vac_MultiTask_C2": 0.0892,
+      "UniMol2Full_MultiTask_C2": 0.0635,
+      "CheMeleon_MultiTask": 0.0634,
+      "UniMol2Dock_MultiTask_C2": 0.0515,
+      "UniMol2DockMLP_L1": 0.0488,
+      "UniMol2DockMLP_C6a_Hurdle_Prob_Aug": 0.0452,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.0405,
+      "UniMol2Dock_MultiTask": 0.0322,
+      "TabPFN26_Full": 0.0253,
+      "UniMol2DockMLP_WideHuber": 0.0208
+    },
+    "HLM_CLint": {
+      "CheMeleon_C2_Bounded_MAE_w025": 0.2326,
+      "CheMeleon_MultiTask_C2_Aux": 0.144,
+      "UniMol2Vac_MultiTask_C2": 0.1271,
+      "UniMol2Full_MultiTask_C2": 0.1083,
+      "UniMol2Dock_MultiTask_C2": 0.0893,
+      "LightGBM_C5_Gaussian_Tobit_MLE": 0.083,
+      "TabPFN3_Full": 0.0796,
+      "TabPFN3_Dense": 0.0661,
+      "TabPFN26_Dense": 0.0656,
+      "CheMeleon_Single_C2_Aux": 0.0422,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.0362,
+      "TabPFN26_Full": 0.0308,
+      "UniMol2DockMLP_C2_Bounded_MAE_w025": 0.0225
+    },
+    "MDCK-MDR1_Papp": {
+      "UniMol2Dock_MultiTask_C2": 0.1876,
+      "CheMeleon_MultiTask_C2_Aux": 0.1759,
+      "UniMol2Vac_MultiTask_C2": 0.1351,
+      "UniMol2Dock_MultiTask": 0.1276,
+      "UniMol2Full_MultiTask_C2": 0.0929,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.0841,
+      "CheMeleon_MultiTask": 0.0499,
+      "CheMeleon_Single_C2_Aux": 0.0488,
+      "UniMol2DockMLP_WideHuber": 0.0454,
+      "UniMol2DockMLP_L1": 0.0439,
+      "UniMol2DockMLP_C6a_Hurdle_Prob_Aug": 0.0421
+    },
+    "hERG_Tier": {
+      "hERG_Inh_PosLin_Bridge": 0.3238,
+      "TabPFN3_Dense_Clf": 0.2483,
+      "TabPFN3_Top300_Clf": 0.1145,
+      "TabDPT_Turbo": 0.1061,
+      "TabPFN26_Full": 0.1036,
+      "TabICLv2_Top300_Clf": 0.0359,
+      "TabPFN3_Full": 0.0187,
+      "UniMol2DockMLP_Clf": 0.0157,
+      "TabPFN26_Top300_Clf": 0.0123,
+      "TabPFN25_Full": 0.0096,
+      "TabPFN25_Top300_Clf": 0.008
+    }
+  }
+}
