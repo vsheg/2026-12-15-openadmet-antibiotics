@@ -1,0 +1,91 @@
+{
+  "best_track1_method": "15_PosLinear_L1_Intercept_Top12",
+  "best_track2_method": "13_OrdinalCutpoints_Top5_Diverse",
+  "best_herg_inh_bridge_method": "15c_PosLinear_L1_Intercept_All",
+  "weights": {
+    "hERG_Inhibition": {
+      "UniMol2Vac_MultiTask_C2": 0.2716,
+      "UniMol2Dock_MultiTask_C2": 0.2264,
+      "UniMol2Dock_MultiTask": 0.1497,
+      "TabPFN3_Full": 0.0801,
+      "RealMLP_r9": 0.0759,
+      "RealMLP_r9_Dense": 0.0519,
+      "TabPFN26_Full": 0.0418,
+      "UniMol2VacMLP_L1": 0.0363,
+      "UniMol2Full_MultiTask_C2": 0.0353,
+      "TabM_r99": 0.0325,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.0227,
+      "TabPFN26_Dense": 0.0123,
+      "CheMeleon_MultiTask_C2_Aux": 0.0031
+    },
+    "RPTEC_Cytotoxicity": {
+      "UniMol2Dock_MultiTask_C2": 0.3681,
+      "CheMeleon_C2_GraphOnly": 0.1622,
+      "UniMol2DockMLP_L1": 0.1554,
+      "CheMeleon_MultiTask_C2_Aux": 0.099,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.0478,
+      "CheMeleon_Single_C2_Aux": 0.044,
+      "UniMol2DockMLP_WideHuber": 0.0365,
+      "UniMol2Full_MultiTask_C2": 0.0268,
+      "UniMol2Dock_MultiTask": 0.0191,
+      "UniMol2DockMLP_C2": 0.0138,
+      "UniMol2Vac_MultiTask_C2": 0.0072,
+      "UniMol2VacMLP_L1": 0.0067
+    },
+    "PPB_fu": {
+      "UniMol2Dock_MultiTask": 0.1859,
+      "CheMeleon_C2_GraphOnly": 0.1747,
+      "CheMeleon_MultiTask_C2_Aux": 0.1362,
+      "UniMol2Dock_MultiTask_C2": 0.1099,
+      "UniMol2DockMLP_L1": 0.0948,
+      "CheMeleon_Single_C2_Aux": 0.088,
+      "UniMol2VacMLP_L1": 0.0764,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.0607,
+      "TabM_r99": 0.0499,
+      "UniMol2Full_MultiTask_C2": 0.0445,
+      "RealMLP_r9": 0.0225,
+      "UniMol2Vac_MultiTask_C2": 0.0209,
+      "TabPFN26_Full": 0.0149,
+      "UniMol2DockMLP_C2": 0.0053
+    },
+    "HLM_CLint": {
+      "CheMeleon_MultiTask_C2_Aux": 0.1789,
+      "UniMol2Vac_MultiTask_C2": 0.1629,
+      "UniMol2VacMLP_L1": 0.109,
+      "UniMol2Dock_MultiTask": 0.0946,
+      "UniMol2Dock_MultiTask_C2": 0.0933,
+      "UniMol2Full_MultiTask_C2": 0.0864,
+      "CheMeleon_Single_C2_Aux": 0.0804,
+      "UniMol2DockMLP_C2": 0.064,
+      "UniMol2DockMLP_L1": 0.0555,
+      "TabPFN3_Dense": 0.0491,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.0397,
+      "TabPFN3_Full": 0.0329,
+      "CheMeleon_C2_GraphOnly": 0.0259,
+      "TabPFN26_Full": 0.0204
+    },
+    "MDCK-MDR1_Papp": {
+      "CheMeleon_MultiTask_C2_Aux": 0.2087,
+      "UniMol2Dock_MultiTask": 0.1745,
+      "UniMol2DockMLP_L1": 0.1603,
+      "UniMol2Vac_MultiTask_C2": 0.1398,
+      "Chemprop_DMPNN_MT_C2_Aux": 0.1145,
+      "UniMol2Full_MultiTask_C2": 0.1075,
+      "UniMol2Dock_MultiTask_C2": 0.1034,
+      "UniMol2VacMLP_L1": 0.0437,
+      "CheMeleon_Single_C2_Aux": 0.0417,
+      "UniMol2DockMLP_C2": 0.0403,
+      "LightGBM_XT_L1": 0.0078
+    },
+    "hERG_Tier": {
+      "TabICLv2_Dense_Clf": 0.2,
+      "TabPFN3_Dense_Clf": 0.2,
+      "TabPFN26_Dense_Clf": 0.2,
+      "hERG_Inh_PosLin_Bridge": 0.16,
+      "CatBoost_Multi_d6": 0.12,
+      "XGBoost_Multi_d5": 0.04,
+      "CatBoost_Top300_Clf": 0.04,
+      "TabPFN25_Full": 0.04
+    }
+  }
+}
