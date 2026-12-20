@@ -44,6 +44,7 @@ All models, feature selections, censoring calibrations, ensemble weights, and cl
 - 2026-12-19 10:53:05 Stage 2 Round 2 finished (`5h 15m 46s`, `277` total base models + `80` censoring models = `357` 5-fold models). Stage 2F `hERG_Tier` new single-model records: `TabPFN3_Dense_Clf` (`MCC 0.5437`, `LogLoss 0.5232`), `TabPFN26_Dense_Clf` (`0.5427`, `0.5240`), `TabICLv2_Dense_Clf` (`0.5421`, `0.5269`).
 - 2026-12-19 10:55:02 Final Stage 3 Track 1 nested-CV results: **`15_PosLinear_L1_Intercept_Top12` shattered the all-time strict 5-fold Murcko scaffold Track 1 record at `0.6819` MA-RAE (`-0.0087` vs prior `0.6906`!)**, setting new records on **all 5 regression endpoints simultaneously** with **4.8× lower meta-overfitting** than Unconstrained L1 (`0.0025` vs `0.0119`). Exact nested-CV censoring ablation (`run_censoring_ablation.py`): removing censoring-aware models degrades Track 1 MA-RAE from `0.6819` to `0.6977` (**`-0.0159` gain from censoring + Multi-Task C2**).
 - 2026-12-19 11:02:00 Final Stage 3 Track 2 nested-CV evaluation with zero-MCC-overfit Prior-Matching multipliers completed, verified `submission/{adme_rptec,herg}.csv`, and generated & visually verified `fig3_simple_ensembles_and_overfit.png` and `fig4_positive_linear_weights.png`.
+- 2026-12-19 10:01:00 UTC Blind leaderboard evaluation received: Track 1 **`0.70 ± 0.010`** MA-RAE (**new all-time public LB record**, `-0.01` vs prior best `0.71 ± 0.0095`), Track 2 **`0.41 ± 0.022`** MCC (**new all-time public LB record**, `+0.01` vs prior best `0.40 ± 0.022`).
 
 # Metrics
 
@@ -100,6 +101,8 @@ Best calibrated (`raw` / `Truncated-Laplace median` / `nested-CV L1 spline`) 4-e
 | **Track 1 MA-RAE** | **4-endpt** | **6,509** | 0.6906 | **0.6819** (`0.6831 ± 0.0109`) | **-0.0087 (Record)** | `0.6977 → 0.6819` (**`-0.0159`**) | — |
 | `hERG_Inhibition` *(aux)* | linear | 6,479 | 0.4854 | **0.4778** (`15c: 0.4753`) | **-0.0076 (Record)** | — | 0.6174 / 0.7178 |
 | **Track 2 `hERG_Tier` MCC** | **3-class** | **6,479** | 0.5448 | **0.5481** (`0.5486 ± 0.0172`) | **+0.0033 (Record)** | *Zero-MCC-overfit Prior-Match (`Δ−0.0026`)* | Acc `0.7805` / F1 `0.6727` |
+
+- **Blind Leaderboard (`2026-12-19 10:01 UTC`):** Track 1 **`0.70 ± 0.010`** MA-RAE (**new public LB record**) | Track 2 **`0.41 ± 0.022`** MCC (**new public LB record**).
 
 ### Verified Submission Distributions (`2,789` rows, 0 NaN/Inf)
 
