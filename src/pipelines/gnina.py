@@ -70,7 +70,7 @@ def _stage_tmp_shards(lig_ids: list[str], work_dir: Path, n_shards: int) -> list
 
 
 def _dock_shard_to_ligands(
-    prot_id: str,
+    pocket_id: str,
     rec_pdb: Path,
     box: dict,
     shard_path: Path,
@@ -125,7 +125,7 @@ def _dock_shard_to_ligands(
     res = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
     if res.returncode != 0 or not out_gz.exists() or out_gz.stat().st_size < 50:
         raise RuntimeError(
-            f"GNINA failed on {prot_id}/{shard_path.name} (rc={res.returncode}): "
+            f"GNINA failed on {pocket_id}/{shard_path.name} (rc={res.returncode}): "
             f"{res.stderr[-500:]}"
         )
 
@@ -155,7 +155,7 @@ def _dock_shard_to_ligands(
 
 
 def dock_protein(
-    prot_id: str,
+    pocket_id: str,
     num_modes: int = 40,
     exhaustiveness: int = 2,
     cnn_scoring: str = "rescore",
@@ -166,17 +166,17 @@ def dock_protein(
     seed: int = 42,
     force: bool = False,
 ) -> Path:
-    """Dock all ligands against prot_id -> data/processed/gnina/poses/{prot_id}/{LIGID}.sdf."""
+    """Dock all ligands against pocket_id -> data/processed/gnina/poses/{pocket_id}/{LIGID}.sdf."""
     ligands = load_all_ligands()
     all_lig_ids = [lig_id for _, lig_id, _ in ligands]
-    poses_dir = GNINA_POSES_DIR / prot_id
+    poses_dir = GNINA_POSES_DIR / pocket_id
     manifest_path = poses_dir / "_manifest.json"
 
     if not force and manifest_path.exists():
         prev = json.loads(manifest_path.read_text())
         if prev.get("n_ligands") == len(all_lig_ids):
             print(
-                f"Reusing completed docking for {prot_id} ({prev['n_ligands']} ligands, "
+                f"Reusing completed docking for {pocket_id} ({prev['n_ligands']} ligands, "
                 f"{prev.get('n_poses', 0):,} poses) -> {poses_dir}",
                 flush=True,
             )
@@ -185,11 +185,11 @@ def dock_protein(
     if not GNINA_BIN.exists():
         raise FileNotFoundError(f"Missing GNINA binary: {GNINA_BIN}")
 
-    rec_dir = RECEPTORS_DIR / prot_id
+    rec_dir = RECEPTORS_DIR / pocket_id
     rec_pdb = rec_dir / "receptor.pdb"
     box_path = rec_dir / "box.json"
     if not rec_pdb.exists() or not box_path.exists():
-        raise FileNotFoundError(f"Missing prepared receptor for {prot_id} in {rec_dir}")
+        raise FileNotFoundError(f"Missing prepared receptor for {pocket_id} in {rec_dir}")
     box = json.loads(box_path.read_text())
 
     poses_dir.mkdir(parents=True, exist_ok=True)
@@ -206,7 +206,7 @@ def dock_protein(
 
     t0 = time.monotonic()
     if todo_lig_ids:
-        work_dir = TMP_WORK_ROOT / prot_id
+        work_dir = TMP_WORK_ROOT / pocket_id
         shutil.rmtree(work_dir, ignore_errors=True)
         out_tmp_dir = work_dir / "out"
         out_tmp_dir.mkdir(parents=True, exist_ok=True)
@@ -216,7 +216,7 @@ def dock_protein(
             eff_shards = min(n_shards, len(todo_lig_ids))
             shard_paths = _stage_tmp_shards(todo_lig_ids, work_dir, eff_shards)
             print(
-                f"[GNINA {prot_id}] Docking {len(todo_lig_ids)}/{len(all_lig_ids)} ligands "
+                f"[GNINA {pocket_id}] Docking {len(todo_lig_ids)}/{len(all_lig_ids)} ligands "
                 f"(exh={exhaustiveness}, modes={num_modes}, cnn={cnn_model}, "
                 f"workers={workers}x{cpus_per_worker}CPU, tmp_shards={len(shard_paths)})",
                 flush=True,
@@ -227,7 +227,7 @@ def dock_protein(
                 futs = {
                     ex.submit(
                         _dock_shard_to_ligands,
-                        prot_id,
+                        pocket_id,
                         rec_pdb,
                         box,
                         sp,
@@ -254,7 +254,7 @@ def dock_protein(
                         rem = len(shard_paths) - done_shards
                         eta_m = (el / done_shards) * rem / 60.0 if rem else 0.0
                         print(
-                            f"  [{prot_id:15s}] {done_shards:3d}/{len(shard_paths)} shards | "
+                            f"  [{pocket_id:15s}] {done_shards:3d}/{len(shard_paths)} shards | "
                             f"{done_ligs:4d}/{len(todo_lig_ids)} ligs "
                             f"({el / 60:.1f}m elapsed, ETA {eta_m:.1f}m)",
                             flush=True,
@@ -276,7 +276,7 @@ def dock_protein(
 
     el = time.monotonic() - t0
     manifest = {
-        "prot_id": prot_id,
+        "pocket_id": pocket_id,
         "pdb_id": box.get("pdb_id"),
         "n_ligands": n_present,
         "n_expected": len(all_lig_ids),
@@ -291,7 +291,7 @@ def dock_protein(
     }
     manifest_path.write_text(json.dumps(manifest, indent=2))
     print(
-        f"[DONE {prot_id}] {n_present}/{len(all_lig_ids)} ligands ({total_poses:,} poses, "
+        f"[DONE {pocket_id}] {n_present}/{len(all_lig_ids)} ligands ({total_poses:,} poses, "
         f"mean={manifest['mean_poses_per_ligand']:.2f}) in {el / 60:.1f}m -> {poses_dir}",
         flush=True,
     )
@@ -301,8 +301,8 @@ def dock_protein(
 def _parse_protein_scores(
     args: tuple[str, str],
 ) -> tuple[str, list[str], np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Parse GNINA pose scores for all ligands of one protein directly from SDF tags."""
-    prot_id, poses_dir_str = args
+    """Parse GNINA pose scores for all ligands of one pocket directly from SDF tags."""
+    pocket_id, poses_dir_str = args
     poses_dir = Path(poses_dir_str)
     sdf_files = sorted(poses_dir.glob("PHADMET-*.sdf"))
 
@@ -363,7 +363,7 @@ def _parse_protein_scores(
             pose_idx += 1
 
     return (
-        prot_id,
+        pocket_id,
         lig_ids,
         np.asarray(pose_idxs, dtype=np.uint8),
         np.asarray(min_affs, dtype=np.float32),
@@ -374,16 +374,20 @@ def _parse_protein_scores(
 
 
 def extract_gnina_scores(
-    prot_ids: list[str] | None = None,
+    pocket_ids: list[str] | None = None,
     out_path: Path | None = None,
     n_workers: int = 15,
 ) -> Path:
-    """Extract 1-row-per-pose GNINA scores across all proteins -> gnina-scores.parquet."""
-    targets = prot_ids or PRIORITY_PROTEINS
+    """Extract 1-row-per-pose GNINA scores across all pockets -> gnina-scores.parquet."""
+    targets = pocket_ids or PRIORITY_PROTEINS
     dst = out_path or (FEATURES_DIR / "gnina-scores.parquet")
     dst.parent.mkdir(parents=True, exist_ok=True)
 
     t0 = time.monotonic()
+    pdb_by_pocket = {
+        pid: json.loads((RECEPTORS_DIR / pid / "box.json").read_text())["pdb_id"]
+        for pid in targets
+    }
     tasks = [(pid, str(GNINA_POSES_DIR / pid)) for pid in targets]
     workers = min(n_workers, len(tasks), os.cpu_count() or 1)
     tables: list[pa.Table] = []
@@ -393,10 +397,12 @@ def extract_gnina_scores(
             _parse_protein_scores, tasks
         ):
             n = len(lig_ids)
+            pdb_id = pdb_by_pocket[pid]
             tables.append(
                 pa.table(
                     {
-                        "protein_id": pa.array([pid] * n, type=pa.string()),
+                        "pdb_id": pa.array([pdb_id] * n, type=pa.string()),
+                        "pocket_id": pa.array([pid] * n, type=pa.string()),
                         "ligand_id": pa.array(lig_ids, type=pa.string()),
                         "pose_idx": pa.array(p_idx, type=pa.uint8()),
                         "minimized_affinity": pa.array(m_aff, type=pa.float32()),
@@ -406,7 +412,7 @@ def extract_gnina_scores(
                     }
                 )
             )
-            print(f"  [gnina-scores] {pid:15s}: {n:7,d} poses", flush=True)
+            print(f"  [gnina-scores] {pdb_id} / {pid:15s}: {n:7,d} poses", flush=True)
 
     full = pa.concat_tables(tables)
     tmp = dst.with_name(f".{dst.name}.tmp")
@@ -414,7 +420,7 @@ def extract_gnina_scores(
         full,
         tmp,
         compression="zstd",
-        use_dictionary=["protein_id", "ligand_id"],
+        use_dictionary=["pdb_id", "pocket_id", "ligand_id"],
     )
     os.replace(tmp, dst)
     el = time.monotonic() - t0

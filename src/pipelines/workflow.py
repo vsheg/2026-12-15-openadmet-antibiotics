@@ -52,7 +52,7 @@ def generate_conformers(
 
 @task(executor="gpu")
 def dock_one_protein(
-    prot_id: str,
+    pocket_id: str,
     receptors_manifest: File,
     conformers_manifest: File,
     num_modes: int = 40,
@@ -60,10 +60,10 @@ def dock_one_protein(
     workers: int = 20,
     force: bool = False,
 ) -> File:
-    """Dock all 9,298 ligands against one protein (GPU-serialized) -> poses/{prot_id}/{LIGID}.sdf."""
+    """Dock all 9,298 ligands against one pocket (GPU-serialized) -> poses/{pocket_id}/{LIGID}.sdf."""
     _ = (receptors_manifest, conformers_manifest)
     manifest = dock_protein(
-        prot_id=prot_id,
+        pocket_id=pocket_id,
         num_modes=num_modes,
         exhaustiveness=exhaustiveness,
         workers=workers,
@@ -114,7 +114,7 @@ def run_docking_all(
     targets = [p.strip() for p in proteins.split(",") if p.strip()] if proteins else PRIORITY_PROTEINS
     return [
         dock_one_protein(
-            prot_id=pid,
+            pocket_id=pid,
             receptors_manifest=rec_mf,
             conformers_manifest=conf_mf,
             num_modes=num_modes,
@@ -129,11 +129,11 @@ def run_docking_all(
 @task()
 def _write_gnina_scores(
     pose_manifests: list[File],
-    proteins: list[str] | None = None,
+    pockets: list[str] | None = None,
     n_workers: int = 15,
 ) -> File:
     _ = pose_manifests
-    return File(str(extract_gnina_scores(prot_ids=proteins, n_workers=n_workers)))
+    return File(str(extract_gnina_scores(pocket_ids=pockets, n_workers=n_workers)))
 
 
 @task()
@@ -141,7 +141,7 @@ def save_gnina_features(
     proteins: str = "",
     n_workers: int = 15,
 ) -> File:
-    """Run (or reuse cached) 15-protein docking DAG and write gnina-scores.parquet."""
+    """Run (or reuse cached) 15-pocket docking DAG and write gnina-scores.parquet."""
     pose_manifests = run_docking_all(proteins=proteins, n_workers=20)
     targets = [p.strip() for p in proteins.split(",") if p.strip()] if proteins else None
-    return _write_gnina_scores(pose_manifests=pose_manifests, proteins=targets, n_workers=n_workers)
+    return _write_gnina_scores(pose_manifests=pose_manifests, pockets=targets, n_workers=n_workers)

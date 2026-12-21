@@ -120,14 +120,14 @@ def download_pdbs(manifest_path: Path | None = None) -> Path:
     return mp
 
 
-def prepare_receptor(prot_id: str, manifest_path: Path | None = None, force: bool = False) -> dict:
-    """Prepare data/processed/receptors/{prot_id}/{receptor.pdb, reflig.pdb, box.json}."""
+def prepare_receptor(pocket_id: str, manifest_path: Path | None = None, force: bool = False) -> dict:
+    """Prepare data/processed/receptors/{pocket_id}/{receptor.pdb, reflig.pdb, box.json}."""
     mp = manifest_path or (PDB_DIR / "proteins_manifest.json")
     entries = {e["key"]: e for e in json.loads(mp.read_text())}
-    if prot_id not in entries:
-        raise ValueError(f"Unknown prot_id={prot_id!r}. Available: {sorted(entries)}")
+    if pocket_id not in entries:
+        raise ValueError(f"Unknown pocket_id={pocket_id!r}. Available: {sorted(entries)}")
 
-    out_dir = RECEPTORS_DIR / prot_id
+    out_dir = RECEPTORS_DIR / pocket_id
     rec_out = out_dir / "receptor.pdb"
     lig_out = out_dir / "reflig.pdb"
     box_out = out_dir / "box.json"
@@ -142,13 +142,13 @@ def prepare_receptor(prot_id: str, manifest_path: Path | None = None, force: boo
         return json.loads(box_out.read_text())
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    entry = entries[prot_id]
+    entry = entries[pocket_id]
     sel = entry["selected_entry"]
     src_path = PDB_DIR / Path(sel["file"]).name
     if not src_path.exists():
         src_path = DATA_DIR / sel["file"]
     if not src_path.exists():
-        raise FileNotFoundError(f"Missing raw structure for {prot_id}: {src_path}")
+        raise FileNotFoundError(f"Missing raw structure for {pocket_id}: {src_path}")
 
     lig_comp = sel["primary_ligand"]["comp_id"]
 
@@ -203,7 +203,7 @@ def prepare_receptor(prot_id: str, manifest_path: Path | None = None, force: boo
     span = lig_coords.max(axis=0) - lig_coords.min(axis=0)
     box = np.clip(span + 8.0, 18.0, 30.0)
     meta = {
-        "prot_id": prot_id,
+        "pocket_id": pocket_id,
         "assay": entry["assay"],
         "pdb_id": sel["pdb_id"],
         "lig_comp": lig_comp,
@@ -216,12 +216,12 @@ def prepare_receptor(prot_id: str, manifest_path: Path | None = None, force: boo
 
 
 def prepare_all_receptors(
-    prot_ids: list[str] | None = None,
+    pocket_ids: list[str] | None = None,
     manifest_path: Path | None = None,
     force: bool = False,
 ) -> Path:
     """Prepare all target receptors and write data/processed/receptors/manifest.json."""
-    targets = prot_ids or PRIORITY_PROTEINS
+    targets = pocket_ids or PRIORITY_PROTEINS
     RECEPTORS_DIR.mkdir(parents=True, exist_ok=True)
     metas = [prepare_receptor(pid, manifest_path=manifest_path, force=force) for pid in targets]
     out_manifest = RECEPTORS_DIR / "manifest.json"
