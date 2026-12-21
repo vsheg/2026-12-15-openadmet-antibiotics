@@ -7,6 +7,8 @@ Canonical Parquet feature tables under `data/processed/features/` (zstd-compress
 | `etkdgv3/energies.parquet` | `ligand_id`, `conf_idx`, `ff_type`, `ff_energy`, `rel_energy_kcal` | Per-conformer MMFF94s/UFF absolute and relative energies (up to 20 ETKDGv3 conformers/ligand) |
 | `gnina/scores.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `minimized_affinity`, `cnn_score`, `cnn_affinity`, `cnn_vs` | Per-pose GNINA Vina and GPU CNN scores across all docked pockets (up to 40 poses/complex) |
 | `prolif/gnina.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `residue`, `interaction`, `count` | Sparse residue-level ProLIF 3D protein–ligand interaction counts per docked pose |
+| `rdkit/fingerprints.parquet` | `ligand_id`, `ecfp4`, `ecfp6`, `fcfp4`, `fcfp6`, `atompair`, `torsion`, `rdk` (`uint8[2048]`), `maccs` (`uint8[167]`) | Chiral-aware RDKit 2D count fingerprints across all 5 orthogonal axes (+ binary MACCS keys; binary FPs derived as `cnt > 0`) |
+| `rdkit/2d-descriptors.parquet` | `ligand_id`, 217 RDKit 2D descriptor cols (`float32`) | Full RDKit 2D descriptor suite (`Descriptors._descList`: physchem, VSA, EState, QED, `fr_*` functional groups) |
 | `sand/ligands.parquet` | `ligand_id`, `emb` (`float32[512]`) | L2-normalized SAND 2D shape-aware embeddings for all 9,298 challenge ligands |
 | `sand/ref-ligands.parquet` | `pdb_id`, `pocket_id`, `emb` (`float32[512]`) | L2-normalized SAND 2D embeddings for the 44 co-crystal reference ligands |
 | `chemeleon/ligands.parquet` | `ligand_id`, `emb` (`float16[2048]`) | Frozen CheMeleon pretrained 2D D-MPNN embeddings for all 9,298 challenge ligands |
