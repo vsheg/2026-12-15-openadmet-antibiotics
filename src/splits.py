@@ -10,6 +10,7 @@ from rdkit.Chem.Scaffolds import MurckoScaffold
 from src.config import PROCESSED_DATA_DIR, RAW_DATA_DIR, SMILES_COL
 
 SPLITS_PATH = PROCESSED_DATA_DIR / "scaffold_5fold_splits.json"
+BUTINA_7FOLD_PATH = PROCESSED_DATA_DIR / "butina_tc35_novel_7fold_splits.json"
 
 
 def _scaffold_smiles(smi: str) -> str:
@@ -84,6 +85,14 @@ def build_scaffold_5fold_splits(
 def load_splits(path: Path = SPLITS_PATH) -> list[dict[str, list[int]]]:
     if not path.exists():
         return build_scaffold_5fold_splits(out_path=path)
+    return json.loads(path.read_text())
+
+
+def load_butina_splits(path: Path = BUTINA_7FOLD_PATH) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Missing {path}; run `redun run src/pipelines/splits.py save_butina_splits`."
+        )
     return json.loads(path.read_text())
 
 
