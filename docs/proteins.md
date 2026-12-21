@@ -13,7 +13,7 @@ Canonical registry of the **15 protein targets / binding sites** (`45` RCSB stru
 | `data/external/pdb/{pdb_id}.{pdb,cif}` | Raw downloaded RCSB structures (`44` `.pdb` + `8ZYP.cif`) + `proteins_manifest.json` |
 | `data/processed/receptors/{pocket_id}/` | Cleaned `receptor.pdb` (protein + `HEM`/`HEC`/`HEA` cofactors), `reflig.pdb`, `box.json` |
 | `data/processed/gnina/poses/{pocket_id}/{ligand_id}.sdf` | Up to 40 GNINA-docked poses per `(pocket_id, ligand_id)` |
-| `data/processed/features/gnina-scores.parquet` | Tidy pose scores keyed by `(pdb_id, pocket_id, ligand_id, pose_idx)` |
+| `data/processed/features/gnina/scores.parquet` | Tidy pose scores keyed by `(pdb_id, pocket_id, ligand_id, pose_idx)` |
 
 ## Target Registry (15 `pocket_id`s, 45 `pdb_id`s)
 

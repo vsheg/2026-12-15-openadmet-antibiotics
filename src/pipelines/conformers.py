@@ -10,10 +10,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 from rdkit import Chem, RDLogger
 from rdkit.Chem import AllChem, rdMolAlign
 
-from src.config import CONFORMERS_DIR, ID_COL, RAW_DATA_DIR, SMILES_COL
+from src.config import CONFORMERS_DIR, FEATURES_DIR, ID_COL, RAW_DATA_DIR, SMILES_COL
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -234,3 +236,84 @@ def generate_all_conformers(
         flush=True,
     )
     return manifest_path
+
+
+def extract_etkdgv3_energies(out_path: Path | None = None) -> Path:
+    """Extract per-conformer energies from data/processed/etkdgv3/ -> etkdgv3/energies.parquet."""
+    dst = out_path or (FEATURES_DIR / "etkdgv3" / "energies.parquet")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    t0 = time.monotonic()
+
+    lig_ids: list[str] = []
+    conf_idxs: list[int] = []
+    ff_types: list[str] = []
+    ff_energies: list[float] = []
+    rel_energies: list[float] = []
+
+    nan = math.nan
+    for fp in sorted(CONFORMERS_DIR.glob("PHADMET-*.sdf")):
+        lig_id = fp.stem
+        txt = fp.read_text(errors="ignore")
+        c_idx = 0
+        for raw_block in txt.split("$$$$"):
+            if not raw_block.strip():
+                continue
+            ff_t = ""
+            ff_e = nan
+            rel_e = nan
+            rank = c_idx
+            lines = raw_block.splitlines()
+            i = 0
+            n_lines = len(lines)
+            while i < n_lines:
+                ln = lines[i]
+                if ln.startswith(">"):
+                    lt = ln.find("<")
+                    gt = ln.find(">", lt + 1)
+                    if lt != -1 and gt != -1 and i + 1 < n_lines:
+                        tag = ln[lt + 1 : gt]
+                        if tag == "conf_rank":
+                            rank = int(lines[i + 1])
+                            i += 2
+                            continue
+                        if tag == "ff_type":
+                            ff_t = lines[i + 1].strip()
+                            i += 2
+                            continue
+                        if tag == "ff_energy":
+                            ff_e = float(lines[i + 1])
+                            i += 2
+                            continue
+                        if tag == "rel_energy_kcal":
+                            rel_e = float(lines[i + 1])
+                            i += 2
+                            continue
+                i += 1
+            lig_ids.append(lig_id)
+            conf_idxs.append(rank)
+            ff_types.append(ff_t)
+            ff_energies.append(ff_e)
+            rel_energies.append(rel_e)
+            c_idx += 1
+
+    table = pa.table(
+        {
+            "ligand_id": pa.array(lig_ids, type=pa.string()),
+            "conf_idx": pa.array(np.asarray(conf_idxs, dtype=np.uint8), type=pa.uint8()),
+            "ff_type": pa.array(ff_types, type=pa.string()),
+            "ff_energy": pa.array(np.asarray(ff_energies, dtype=np.float32), type=pa.float32()),
+            "rel_energy_kcal": pa.array(
+                np.asarray(rel_energies, dtype=np.float32), type=pa.float32()
+            ),
+        }
+    )
+    tmp = dst.with_name(f".{dst.name}.tmp")
+    pq.write_table(table, tmp, compression="zstd", use_dictionary=["ligand_id", "ff_type"])
+    os.replace(tmp, dst)
+    el = time.monotonic() - t0
+    print(
+        f"[DONE etkdgv3/energies] {table.num_rows:,d} rows ({dst.stat().st_size / 1e6:.2f} MB) "
+        f"in {el:.1f}s -> {dst}",
+        flush=True,
+    )
+    return dst

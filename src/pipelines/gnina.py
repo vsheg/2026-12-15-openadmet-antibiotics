@@ -378,9 +378,9 @@ def extract_gnina_scores(
     out_path: Path | None = None,
     n_workers: int = 15,
 ) -> Path:
-    """Extract 1-row-per-pose GNINA scores across all pockets -> gnina-scores.parquet."""
+    """Extract 1-row-per-pose GNINA scores across all pockets -> gnina/scores.parquet."""
     targets = pocket_ids or PRIORITY_PROTEINS
-    dst = out_path or (FEATURES_DIR / "gnina-scores.parquet")
+    dst = out_path or (FEATURES_DIR / "gnina" / "scores.parquet")
     dst.parent.mkdir(parents=True, exist_ok=True)
 
     t0 = time.monotonic()
