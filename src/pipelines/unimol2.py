@@ -1,4 +1,10 @@
-"""Uni-Mol2 1.1B (bf16, atom_mean) embeddings -> features/unimol2/{etkdgv3,gnina}.parquet."""
+"""Uni-Mol2 1.1B (bf16, cls + atom_mean) embeddings -> features/unimol2/{etkdgv3,gnina}.parquet.
+
+Usage:
+    redun run src/pipelines/unimol2.py build_unimol2_features
+    redun run src/pipelines/unimol2.py save_unimol2_etkdgv3
+    redun run src/pipelines/unimol2.py save_unimol2_gnina
+"""
 
 import json
 import multiprocessing
@@ -16,6 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import torch
 from rdkit import Chem, RDLogger
+from redun import File, task
 from unimol_tools.data.conformer import mol2unimolv2
 from unimol_tools.models.unimolv2 import UniMolV2Model
 
@@ -24,6 +31,7 @@ from src.pipelines.conformers import load_all_ligands
 from src.pipelines.drugclip import release_drugclip_model
 from src.pipelines.receptors import PRIORITY_PROTEINS
 
+redun_namespace = "openadmet"
 RDLogger.DisableLog("rdApp.*")
 
 DEFAULT_CKPT_PATH = (
@@ -246,7 +254,7 @@ def _parse_and_align_gnina_ligand(args: tuple[str, str, int]) -> tuple[str, np.n
     return (lig_id, aligned.astype(np.float32), tier)
 
 
-def _forward_atom_mean(
+def _forward_cls_and_mean(
     model: UniMolV2Model,
     src_tokens: torch.Tensor,
     atom_feat: torch.Tensor,
@@ -257,8 +265,8 @@ def _forward_atom_mean(
     pair_type: torch.Tensor,
     attn_bias: torch.Tensor,
     src_coord: torch.Tensor,
-) -> torch.Tensor:
-    """Zero-padding Uni-Mol2 1.1B forward returning atom_mean [B, 1536] in model.dtype (bf16)."""
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Zero-padding Uni-Mol2 1.1B forward returning (cls, atom_mean) each [B, 1536] in model.dtype."""
     n_mol = atom_feat.shape[0]
     dtype = model.dtype
     token_feat = model.embed_tokens(src_tokens)
@@ -286,8 +294,10 @@ def _forward_atom_mean(
     x, _ = model.encoder(
         x, pair, atom_mask=atom_mask_cls, pair_mask=pair_mask, attn_mask=attn_mask
     )
+    cls_r = x[:, 0, :]
     valid = atom_mask.to(x.dtype).unsqueeze(-1)
-    return (x[:, 1:, :] * valid).sum(dim=1) / valid.sum(dim=1).clamp_min(1.0)
+    mean_r = (x[:, 1:, :] * valid).sum(dim=1) / valid.sum(dim=1).clamp_min(1.0)
+    return cls_r, mean_r
 
 
 @torch.inference_mode()
@@ -297,7 +307,7 @@ def _encode_templates_with_coords(
     lig_ids_ordered: list[str],
     coords_by_lig: dict[str, np.ndarray],
     label: str = "",
-) -> tuple[list[str], np.ndarray, np.ndarray]:
+) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
     """Encode all poses across lig_ids_ordered in exact-length dynamic GPU batches (bf16)."""
     flat_lig_ids: list[str] = []
     flat_pose_idxs: list[int] = []
@@ -319,7 +329,8 @@ def _encode_templates_with_coords(
 
     n_total = row
     emb_dim = model.args.encoder_embed_dim
-    out_emb = np.empty((n_total, emb_dim), dtype=np.float16)
+    out_cls = np.empty((n_total, emb_dim), dtype=np.float16)
+    out_mean = np.empty((n_total, emb_dim), dtype=np.float16)
     dev = next(model.parameters()).device
 
     t0 = time.monotonic()
@@ -360,7 +371,7 @@ def _encode_templates_with_coords(
                 src_coord[k] = coords_by_lig[lid][p_i]
 
             with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
-                mean_r = _forward_atom_mean(
+                cls_r, mean_r = _forward_cls_and_mean(
                     model,
                     torch.from_numpy(src_tokens).to(dev, non_blocking=True),
                     torch.from_numpy(atom_feat).to(dev, non_blocking=True),
@@ -372,7 +383,8 @@ def _encode_templates_with_coords(
                     torch.from_numpy(attn_bias).to(dev, non_blocking=True),
                     torch.from_numpy(src_coord).to(dev, non_blocking=True),
                 )
-            out_emb[rows] = mean_r.to(torch.float16).cpu().numpy()
+            out_cls[rows] = cls_r.to(torch.float16).cpu().numpy()
+            out_mean[rows] = mean_r.to(torch.float16).cpu().numpy()
             done += b
             if done >= next_log or done == n_total:
                 el = time.monotonic() - t0
@@ -385,9 +397,9 @@ def _encode_templates_with_coords(
                 )
                 next_log += max(25_000, n_total // 8)
 
-    if not np.isfinite(out_emb).all():
+    if not (np.isfinite(out_cls).all() and np.isfinite(out_mean).all()):
         raise RuntimeError(f"Non-finite Uni-Mol2 embeddings detected for {label}")
-    return flat_lig_ids, np.asarray(flat_pose_idxs, dtype=np.uint8), out_emb
+    return flat_lig_ids, np.asarray(flat_pose_idxs, dtype=np.uint8), out_cls, out_mean
 
 
 def _fixed_f16_array(mat: np.ndarray) -> pa.FixedSizeListArray:
@@ -397,15 +409,21 @@ def _fixed_f16_array(mat: np.ndarray) -> pa.FixedSizeListArray:
     )
 
 
+def _has_cls_and_mean(path: Path) -> bool:
+    names = set(pq.read_schema(path).names)
+    return {"cls", "atom_mean"}.issubset(names)
+
+
 def extract_unimol2_etkdgv3(out_path: Path | None = None, force: bool = False) -> Path:
-    """Encode all 96,668 ETKDGv3 conformers -> features/unimol2/etkdgv3.parquet."""
+    """Encode all 96,668 ETKDGv3 conformers -> features/unimol2/etkdgv3.parquet (cls + atom_mean)."""
     dst = out_path or (FEATURES_DIR / "unimol2" / "etkdgv3.parquet")
     dst.parent.mkdir(parents=True, exist_ok=True)
     if not force and dst.exists() and dst.stat().st_size > 1_000_000:
         expected_rows = json.loads((CONFORMERS_DIR / "_manifest.json").read_text())[
             "total_conformers"
         ]
-        if pq.ParquetFile(dst).metadata.num_rows == expected_rows:
+        pf = pq.ParquetFile(dst)
+        if pf.metadata.num_rows == expected_rows and _has_cls_and_mean(dst):
             print(f"Reusing verified unimol2/etkdgv3 ({expected_rows:,d} rows) -> {dst}", flush=True)
             return dst
     t0 = time.monotonic()
@@ -425,14 +443,15 @@ def extract_unimol2_etkdgv3(out_path: Path | None = None, force: bool = False) -
         coords_by_lig[lid] = crds.astype(np.float32)
 
     model = get_unimol2_model()
-    flat_lids, flat_cidxs, emb = _encode_templates_with_coords(
+    flat_lids, flat_cidxs, cls_emb, mean_emb = _encode_templates_with_coords(
         model, templates, lig_ids_ordered, coords_by_lig, label="etkdgv3"
     )
     table = pa.table(
         {
             "ligand_id": pa.array(flat_lids, type=pa.string()),
             "conf_idx": pa.array(flat_cidxs, type=pa.uint8()),
-            "emb": _fixed_f16_array(emb),
+            "cls": _fixed_f16_array(cls_emb),
+            "atom_mean": _fixed_f16_array(mean_emb),
         }
     )
     tmp = dst.with_name(f".{dst.name}.tmp")
@@ -456,7 +475,7 @@ def extract_unimol2_gnina_pocket(
     out_dir = FEATURES_DIR / "unimol2" / "_pockets"
     out_dir.mkdir(parents=True, exist_ok=True)
     dst = out_dir / f"{pocket_id}.parquet"
-    if not force and dst.exists() and dst.stat().st_size > 1000:
+    if not force and dst.exists() and dst.stat().st_size > 1000 and _has_cls_and_mean(dst):
         print(f"Reusing cached Uni-Mol2 pocket -> {dst}", flush=True)
         return dst
 
@@ -494,7 +513,7 @@ def extract_unimol2_gnina_pocket(
         )
 
     model = get_unimol2_model()
-    flat_lids, flat_pidxs, emb = _encode_templates_with_coords(
+    flat_lids, flat_pidxs, cls_emb, mean_emb = _encode_templates_with_coords(
         model, templates, lig_ids_ordered, coords_by_lig, label=pocket_id
     )
     n_tot = len(flat_lids)
@@ -505,7 +524,8 @@ def extract_unimol2_gnina_pocket(
             ("pocket_id", pa.string()),
             ("ligand_id", pa.string()),
             ("pose_idx", pa.uint8()),
-            ("emb", pa.list_(pa.float16(), emb.shape[1])),
+            ("cls", pa.list_(pa.float16(), cls_emb.shape[1])),
+            ("atom_mean", pa.list_(pa.float16(), mean_emb.shape[1])),
         ]
     )
     chunk_sz = 65536
@@ -525,7 +545,8 @@ def extract_unimol2_gnina_pocket(
                         "pocket_id": pa.array([pocket_id] * m, type=pa.string()),
                         "ligand_id": pa.array(flat_lids[s:e], type=pa.string()),
                         "pose_idx": pa.array(flat_pidxs[s:e], type=pa.uint8()),
-                        "emb": _fixed_f16_array(emb[s:e]),
+                        "cls": _fixed_f16_array(cls_emb[s:e]),
+                        "atom_mean": _fixed_f16_array(mean_emb[s:e]),
                     },
                     schema=schema,
                 )
@@ -584,3 +605,47 @@ def extract_unimol2_gnina_all(
         flush=True,
     )
     return dst
+
+
+@task(executor="gpu")
+def _write_unimol2_etkdgv3(conformers_manifest: File, force: bool = False) -> File:
+    _ = conformers_manifest
+    return File(str(extract_unimol2_etkdgv3(force=force)))
+
+
+@task(executor="gpu")
+def _write_unimol2_gnina(
+    pose_manifests: list[File],
+    after_etkdgv3: File | None = None,
+    parse_workers: int = 8,
+    force: bool = False,
+) -> File:
+    _ = (pose_manifests, after_etkdgv3)
+    return File(str(extract_unimol2_gnina_all(parse_workers=parse_workers, force=force)))
+
+
+@task()
+def save_unimol2_etkdgv3(force: bool = False) -> File:
+    """Encode all 96,668 ETKDGv3 conformers (cls + atom_mean) -> features/unimol2/etkdgv3.parquet."""
+    return _write_unimol2_etkdgv3(
+        conformers_manifest=File(str(CONFORMERS_DIR / "_manifest.json")),
+        force=force,
+    )
+
+
+@task()
+def save_unimol2_gnina(parse_workers: int = 8, force: bool = False) -> File:
+    """Encode all 3.88M GNINA poses (cls + atom_mean) -> features/unimol2/gnina.parquet."""
+    pose_mfs = [File(str(GNINA_POSES_DIR / pid / "_manifest.json")) for pid in PRIORITY_PROTEINS]
+    return _write_unimol2_gnina(pose_manifests=pose_mfs, parse_workers=parse_workers, force=force)
+
+
+@task()
+def build_unimol2_features(parse_workers: int = 8, force: bool = False) -> dict[str, File]:
+    """Build both Uni-Mol2 1.1B (cls + atom_mean) tables sequentially on GPU."""
+    etkdg = save_unimol2_etkdgv3(force=force)
+    pose_mfs = [File(str(GNINA_POSES_DIR / pid / "_manifest.json")) for pid in PRIORITY_PROTEINS]
+    gnina = _write_unimol2_gnina(
+        pose_manifests=pose_mfs, after_etkdgv3=etkdg, parse_workers=parse_workers, force=force
+    )
+    return {"unimol2/etkdgv3": etkdg, "unimol2/gnina": gnina}

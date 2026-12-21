@@ -16,5 +16,5 @@ Canonical Parquet feature tables under `data/processed/features/` (zstd-compress
 | `drugclip/pockets.parquet` | `pdb_id`, `pocket_id`, `emb` (`float32[128]`) | L2-normalized DrugCLIP 3D pocket embeddings (6 Å crop around co-crystal ligand) for 44 holo PDBs |
 | `drugclip/etkdgv3.parquet` | `ligand_id`, `conf_idx`, `emb` (`float32[128]`) | L2-normalized DrugCLIP 3D ligand embeddings per ETKDGv3 conformer |
 | `drugclip/gnina.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `emb` (`float32[128]`) | L2-normalized DrugCLIP 3D ligand embeddings for GNINA-docked poses |
-| `unimol2/etkdgv3.parquet` | `ligand_id`, `conf_idx`, `emb` (`float16[1536]`) | Uni-Mol2 1.1B 3D molecular embeddings per ETKDGv3 conformer |
-| `unimol2/gnina.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `emb` (`float16[1536]`) | Uni-Mol2 1.1B 3D molecular embeddings for GNINA-docked poses |
+| `unimol2/etkdgv3.parquet` | `ligand_id`, `conf_idx`, `cls` (`float16[1536]`), `atom_mean` (`float16[1536]`) | Uni-Mol2 1.1B 3D molecular embeddings (`[CLS]` and masked atom mean) per ETKDGv3 conformer |
+| `unimol2/gnina.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `cls` (`float16[1536]`), `atom_mean` (`float16[1536]`) | Uni-Mol2 1.1B 3D molecular embeddings (`[CLS]` and masked atom mean) for GNINA-docked poses |
