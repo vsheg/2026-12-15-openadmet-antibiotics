@@ -9,6 +9,7 @@ from src.pipelines.drugclip import (
     extract_drugclip_pockets,
 )
 from src.pipelines.gnina import dock_protein, extract_gnina_scores
+from src.pipelines.moljepa import extract_moljepa_ligands
 from src.pipelines.prolif_fp import extract_prolif_gnina_all, extract_prolif_gnina_pocket
 from src.pipelines.receptors import (
     PRIORITY_PROTEINS,
@@ -34,6 +35,7 @@ __all__ = [
     "extract_drugclip_pockets",
     "extract_etkdgv3_energies",
     "extract_gnina_scores",
+    "extract_moljepa_ligands",
     "extract_prolif_gnina_all",
     "extract_prolif_gnina_pocket",
     "extract_sand_ligands",

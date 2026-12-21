@@ -22,6 +22,7 @@ from src.pipelines.drugclip import (
     extract_drugclip_pockets,
 )
 from src.pipelines.gnina import dock_protein, extract_gnina_scores
+from src.pipelines.moljepa import extract_moljepa_ligands
 from src.pipelines.prolif_fp import extract_prolif_gnina_all
 from src.pipelines.receptors import PRIORITY_PROTEINS, download_pdbs, prepare_all_receptors
 from src.pipelines.sand import extract_sand_ligands, extract_sand_ref_ligands
@@ -190,6 +191,12 @@ def save_chemeleon_ligands() -> File:
 
 
 @task(executor="gpu")
+def save_moljepa_ligands() -> File:
+    """Encode all 9,298 ligands with Mol-JEPA (cls + 12 modalities) -> features/moljepa/ligands.parquet."""
+    return File(str(extract_moljepa_ligands()))
+
+
+@task(executor="gpu")
 def save_drugclip_pockets(pdb_manifest: File) -> File:
     """Encode all 44 holo PDB pockets with DrugCLIP -> features/drugclip/pockets.parquet."""
     return File(str(extract_drugclip_pockets(Path(pdb_manifest.path))))
@@ -257,6 +264,7 @@ def build_wave1_features() -> dict[str, File]:
         "sand/ligands": save_sand_ligands(),
         "sand/ref-ligands": save_sand_ref_ligands(pdb_mf),
         "chemeleon/ligands": save_chemeleon_ligands(),
+        "moljepa/ligands": save_moljepa_ligands(),
         "drugclip/pockets": save_drugclip_pockets(pdb_mf),
     }
 
