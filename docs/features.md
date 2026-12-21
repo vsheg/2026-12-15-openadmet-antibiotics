@@ -1,0 +1,16 @@
+# Features
+
+Canonical Parquet feature tables under `data/processed/features/` (zstd-compressed, dictionary-encoded IDs; pocket registry in [`docs/proteins.md`](./proteins.md)).
+
+| Path | Columns | Description |
+|---|---|---|
+| `etkdgv3/energies.parquet` | `ligand_id`, `conf_idx`, `ff_type`, `ff_energy`, `rel_energy_kcal` | Per-conformer MMFF94s/UFF absolute and relative energies (up to 20 ETKDGv3 conformers/ligand) |
+| `gnina/scores.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `minimized_affinity`, `cnn_score`, `cnn_affinity`, `cnn_vs` | Per-pose GNINA Vina and GPU CNN scores across all docked pockets (up to 40 poses/complex) |
+| `sand/ligands.parquet` | `ligand_id`, `emb` (`float32[512]`) | L2-normalized SAND 2D shape-aware embeddings for all 9,298 challenge ligands |
+| `sand/ref-ligands.parquet` | `pdb_id`, `pocket_id`, `emb` (`float32[512]`) | L2-normalized SAND 2D embeddings for the 44 co-crystal reference ligands |
+| `chemeleon/ligands.parquet` | `ligand_id`, `emb` (`float16[2048]`) | Frozen CheMeleon pretrained 2D D-MPNN embeddings for all 9,298 challenge ligands |
+| `drugclip/pockets.parquet` | `pdb_id`, `pocket_id`, `emb` (`float32[128]`) | L2-normalized DrugCLIP 3D pocket embeddings (6 Å crop around co-crystal ligand) for 44 holo PDBs |
+| `drugclip/etkdgv3.parquet` | `ligand_id`, `conf_idx`, `emb` (`float32[128]`) | L2-normalized DrugCLIP 3D ligand embeddings per ETKDGv3 conformer |
+| `drugclip/gnina.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `emb` (`float32[128]`) | L2-normalized DrugCLIP 3D ligand embeddings for GNINA-docked poses |
+| `unimol2/etkdgv3.parquet` | `ligand_id`, `conf_idx`, `emb` (`float16[1536]`) | Uni-Mol2 1.1B 3D molecular embeddings per ETKDGv3 conformer |
+| `unimol2/gnina.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `emb` (`float16[1536]`) | Uni-Mol2 1.1B 3D molecular embeddings for GNINA-docked poses |
