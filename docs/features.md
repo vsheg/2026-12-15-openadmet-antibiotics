@@ -1,11 +1,12 @@
 # Features
 
-Canonical Parquet feature tables under `data/processed/features/` (zstd-compressed, dictionary-encoded IDs; pocket registry in [`docs/proteins.md`](./proteins.md)).
+Canonical Parquet feature tables under `data/processed/features/` (zstd-compressed, dictionary-encoded IDs; pocket registry in [`docs/proteins.md`](./proteins.md)). Every 3D/pose-dependent table is computed over **all conformers** (`etkdgv3`, `96,668` total) and **all docked poses** (`gnina`, `3,877,055` total) with no pre-filtering.
 
 | Path | Columns | Description |
 |---|---|---|
 | `etkdgv3/energies.parquet` | `ligand_id`, `conf_idx`, `ff_type`, `ff_energy`, `rel_energy_kcal` | Per-conformer MMFF94s/UFF absolute and relative energies (up to 20 ETKDGv3 conformers/ligand) |
 | `gnina/scores.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `minimized_affinity`, `cnn_score`, `cnn_affinity`, `cnn_vs` | Per-pose GNINA Vina and GPU CNN scores across all docked pockets (up to 40 poses/complex) |
+| `prolif/gnina.parquet` | `pdb_id`, `pocket_id`, `ligand_id`, `pose_idx`, `residue`, `interaction`, `count` | Sparse residue-level ProLIF 3D protein–ligand interaction counts per docked pose |
 | `sand/ligands.parquet` | `ligand_id`, `emb` (`float32[512]`) | L2-normalized SAND 2D shape-aware embeddings for all 9,298 challenge ligands |
 | `sand/ref-ligands.parquet` | `pdb_id`, `pocket_id`, `emb` (`float32[512]`) | L2-normalized SAND 2D embeddings for the 44 co-crystal reference ligands |
 | `chemeleon/ligands.parquet` | `ligand_id`, `emb` (`float16[2048]`) | Frozen CheMeleon pretrained 2D D-MPNN embeddings for all 9,298 challenge ligands |
