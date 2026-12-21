@@ -163,6 +163,16 @@ def _parse_v2000_heavy_coords(sdf_path: Path) -> np.ndarray:
     return coords
 
 
+def _max_sdf_heavy_bond(mol: Chem.Mol) -> float:
+    pos = mol.GetConformer().GetPositions()
+    max_len = 2.6
+    for bond in mol.GetBonds():
+        u, v = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        if mol.GetAtomWithIdx(u).GetAtomicNum() != 1 and mol.GetAtomWithIdx(v).GetAtomicNum() != 1:
+            max_len = max(max_len, float(np.linalg.norm(pos[u] - pos[v])))
+    return max_len + 0.05
+
+
 def _bonds_valid(p0: np.ndarray, ref: Chem.Mol, max_len: float = 3.2) -> bool:
     for bond in ref.GetBonds():
         u, v = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
@@ -196,6 +206,7 @@ def _parse_and_align_gnina_ligand(args: tuple[str, str, int]) -> tuple[str, np.n
     if mol0 is None:
         return (lig_id, np.zeros((0, expected_n_h, 3), dtype=np.float32), "failed")
 
+    bond_cap = _max_sdf_heavy_bond(mol0)
     perm: list[int] | None = None
     tier = "failed"
 
@@ -208,7 +219,9 @@ def _parse_and_align_gnina_ligand(args: tuple[str, str, int]) -> tuple[str, np.n
         if m_noh.GetNumAtoms() == expected_n_h:
             for use_chiral, tag in ((True, "exact_chiral"), (False, "exact_achiral")):
                 match = m_noh.GetSubstructMatch(ref, useChirality=use_chiral)
-                if len(match) == expected_n_h and _bonds_valid(raw_coords[0, list(match)], ref):
+                if len(match) == expected_n_h and _bonds_valid(
+                    raw_coords[0, list(match)], ref, max_len=bond_cap
+                ):
                     perm = list(match)
                     tier = tag
                     break
@@ -220,7 +233,7 @@ def _parse_and_align_gnina_ligand(args: tuple[str, str, int]) -> tuple[str, np.n
         if sk_dock.GetNumAtoms() == sk_ref.GetNumAtoms():
             match = sk_dock.GetSubstructMatch(sk_ref)
             if len(match) == sk_ref.GetNumAtoms() and _bonds_valid(
-                raw_coords[0, list(match)], ref
+                raw_coords[0, list(match)], ref, max_len=bond_cap
             ):
                 perm = list(match)
                 tier = "skeleton"
@@ -535,11 +548,13 @@ def extract_unimol2_gnina_all(
 ) -> Path:
     """Encode all 15 GNINA pockets with Uni-Mol2 1.1B (resumable per pocket) -> unimol2/gnina.parquet."""
     targets = pocket_ids or PRIORITY_PROTEINS
-    pocket_paths = [
-        extract_unimol2_gnina_pocket(pid, parse_workers=parse_workers, force=force)
-        for pid in targets
-    ]
-    release_unimol2_model()
+    try:
+        pocket_paths = [
+            extract_unimol2_gnina_pocket(pid, parse_workers=parse_workers, force=force)
+            for pid in targets
+        ]
+    finally:
+        release_unimol2_model()
 
     dst = out_path or (FEATURES_DIR / "unimol2" / "gnina.parquet")
     dst.parent.mkdir(parents=True, exist_ok=True)
