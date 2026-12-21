@@ -1,6 +1,7 @@
 """ProLIF 3D protein-ligand interaction counts -> features/prolif/gnina.parquet."""
 
 import json
+import multiprocessing
 import os
 import shutil
 import time
@@ -16,75 +17,153 @@ import pyarrow.parquet as pq
 from rdkit import Chem, RDLogger
 
 from src.config import FEATURES_DIR, GNINA_POSES_DIR, RECEPTORS_DIR
+from src.pipelines.conformers import load_all_ligands
 from src.pipelines.receptors import PRIORITY_PROTEINS
 
 RDLogger.DisableLog("rdApp.*")
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="MDAnalysis")
 
-# Per-worker state initialized once per pocket pool
+PROLIF_INTERACTIONS = [
+    "Hydrophobic",
+    "HBDonor",
+    "HBAcceptor",
+    "PiStacking",
+    "Anionic",
+    "Cationic",
+    "CationPi",
+    "PiCation",
+    "MetalAcceptor",
+    "MetalDonor",
+    "XBAcceptor",
+    "XBDonor",
+    "VdWContact",
+]
+
+# Canonical CCD protoporphyrin IX double-bond pairs for HEM/HEC/HEA (lost when CONECT is absent)
+_HEM_DOUBLE_PAIRS = (
+    ("C1A", "C2A"),
+    ("C3A", "C4A"),
+    ("C4A", "CHB"),
+    ("C1B", "NB"),
+    ("C2B", "C3B"),
+    ("C4B", "CHC"),
+    ("C1C", "C2C"),
+    ("C3C", "C4C"),
+    ("C4C", "CHD"),
+    ("C1D", "ND"),
+    ("C2D", "C3D"),
+    ("C4D", "CHA"),
+    ("CAB", "CBB"),
+    ("CAC", "CBC"),
+    ("CGA", "O1A"),
+    ("CGD", "O1D"),
+)
+
 _WORKER_PROT: plf.Molecule | None = None
 _WORKER_FP: plf.Fingerprint | None = None
 
 
-def _build_pocket_prolif_mol(pocket_id: str) -> plf.Molecule:
-    """Load receptor heavy atoms within box/2 + 7A, add clean Hs, and convert to ProLIF Molecule."""
+def _is_pdb_hydrogen(ln: str) -> bool:
+    elem = ln[76:78].strip().upper()
+    if elem in ("H", "D"):
+        return True
+    if not elem:
+        aname = ln[12:16].strip().upper()
+        if aname.startswith("H") or (len(aname) >= 2 and aname[0].isdigit() and aname[1] == "H"):
+            return True
+    return False
+
+
+def _build_full_prolif_receptor(pocket_id: str) -> plf.Molecule:
+    """Prepare full cleaned receptor with pH 7.4 charges and canonical HEME bond orders."""
     RDLogger.DisableLog("rdApp.*")
     plf.exceptions.FragmentedResidueError.on_error = "ignore"
     rec_pdb = RECEPTORS_DIR / pocket_id / "receptor.pdb"
-    box = json.loads((RECEPTORS_DIR / pocket_id / "box.json").read_text())
-    center = np.asarray(box["center"], dtype=float)
-    half = np.asarray(box["box_size"], dtype=float) / 2.0 + 7.0
 
-    # Strip pre-existing PDB H records (e.g. Cryo-EM 8ET9) before MolFromPDBBlock to avoid hang
+    # Strip pre-existing PDB H/D records (e.g. Cryo-EM 8ET9) before RDKit PDB parsing
     lines = [
         ln
         for ln in rec_pdb.read_text(errors="ignore").splitlines()
-        if ln.startswith(("ATOM  ", "HETATM")) and ln[76:78].strip() != "H"
+        if ln.startswith(("ATOM  ", "HETATM")) and not _is_pdb_hydrogen(ln)
     ]
-    keep_res = {
-        (ln[21:22], ln[22:27])
-        for ln in lines
-        if abs(float(ln[30:38]) - center[0]) <= half[0]
-        and abs(float(ln[38:46]) - center[1]) <= half[1]
-        and abs(float(ln[46:54]) - center[2]) <= half[2]
-    }
-    sub_pdb = (
-        "\n".join(ln for ln in lines if (ln[21:22], ln[22:27]) in keep_res) + "\nEND\n"
-    )
-    rmol = Chem.MolFromPDBBlock(sub_pdb, removeHs=True, sanitize=False)
-    if rmol is None:
-        raise RuntimeError(f"Failed to parse cropped receptor PDB for {pocket_id}")
-    rmol.UpdatePropertyCache(strict=False)
+    mol = Chem.MolFromPDBBlock("\n".join(lines) + "\nEND\n", removeHs=True, sanitize=False)
+    if mol is None:
+        raise RuntimeError(f"Failed to parse full receptor PDB for {pocket_id}")
+
+    rw = Chem.RWMol(mol)
+    hem_atoms_by_res: dict[tuple[str, int], dict[str, int]] = {}
+    for atom in rw.GetAtoms():
+        info = atom.GetPDBResidueInfo()
+        if info is None:
+            continue
+        rname = info.GetResidueName().strip()
+        aname = info.GetName().strip()
+        # Physiological pH 7.4 formal charges for ionizable sidechains
+        if (rname, aname) in (("ARG", "NH2"), ("LYS", "NZ")):
+            atom.SetFormalCharge(1)
+        elif (rname, aname) in (("ASP", "OD2"), ("GLU", "OE2")):
+            atom.SetFormalCharge(-1)
+        elif rname in ("HEM", "HEC", "HEA"):
+            key = (info.GetChainId(), info.GetResidueNumber())
+            hem_atoms_by_res.setdefault(key, {})[aname] = atom.GetIdx()
+            if aname == "FE":
+                atom.SetFormalCharge(2)
+            elif aname in ("O2A", "O2D", "NA", "NC"):
+                atom.SetFormalCharge(-1)
+
+    for amap in hem_atoms_by_res.values():
+        fe_idx = amap.get("FE")
+        if fe_idx is not None:
+            for bond in list(rw.GetAtomWithIdx(fe_idx).GetBonds()):
+                other = bond.GetOtherAtomIdx(fe_idx)
+                oinfo = rw.GetAtomWithIdx(other).GetPDBResidueInfo()
+                if oinfo and oinfo.GetName().strip() not in ("NA", "NB", "NC", "ND"):
+                    rw.RemoveBond(fe_idx, other)
+        for a1, a2 in _HEM_DOUBLE_PAIRS:
+            if a1 in amap and a2 in amap:
+                b = rw.GetBondBetweenAtoms(amap[a1], amap[a2])
+                if b is not None:
+                    b.SetBondType(Chem.BondType.DOUBLE)
+
+    mol = rw.GetMol()
+    mol.UpdatePropertyCache(strict=False)
     Chem.SanitizeMol(
-        rmol,
+        mol,
         sanitizeOps=Chem.SanitizeFlags.SANITIZE_ALL
         ^ Chem.SanitizeFlags.SANITIZE_PROPERTIES
         ^ Chem.SanitizeFlags.SANITIZE_KEKULIZE,
     )
-    rmol = Chem.AddHs(rmol, addCoords=True, addResidueInfo=True)
-    return plf.Molecule.from_rdkit(rmol)
+    mol = Chem.AddHs(mol, addCoords=True, addResidueInfo=True)
+    return plf.Molecule.from_rdkit(mol)
 
 
 def _init_prolif_worker(pocket_id: str) -> None:
     global _WORKER_PROT, _WORKER_FP
     RDLogger.DisableLog("rdApp.*")
     warnings.filterwarnings("ignore", category=DeprecationWarning, module="MDAnalysis")
-    _WORKER_PROT = _build_pocket_prolif_mol(pocket_id)
-    _WORKER_FP = plf.Fingerprint(parameters={"VdWContact": {"preset": "rdkit"}}, count=True)
+    _WORKER_PROT = _build_full_prolif_receptor(pocket_id)
+    _WORKER_FP = plf.Fingerprint(
+        PROLIF_INTERACTIONS,
+        parameters={"VdWContact": {"preset": "rdkit"}},
+        count=True,
+    )
 
 
 def _prolif_one_ligand(
     sdf_path_str: str,
-) -> tuple[str, list[int], list[str], list[str], list[int]]:
+) -> tuple[str, list[int], list[str], list[str], list[int], int]:
     assert _WORKER_PROT is not None and _WORKER_FP is not None
     fp_path = Path(sdf_path_str)
     lig_id = fp_path.stem
     suppl = Chem.SDMolSupplier(str(fp_path), removeHs=False, sanitize=False)
     ligs: list[plf.Molecule] = []
     pose_map: list[int] = []
+    n_failed = 0
     for pose_idx, m in enumerate(suppl):
         if m is None:
+            n_failed += 1
             continue
+        ok = False
         with suppress(RuntimeError, ValueError):
             m.UpdatePropertyCache(strict=False)
             Chem.SanitizeMol(
@@ -95,9 +174,12 @@ def _prolif_one_ligand(
             m = Chem.AddHs(m, addCoords=True)
             ligs.append(plf.Molecule.from_rdkit(m))
             pose_map.append(pose_idx)
+            ok = True
+        if not ok:
+            n_failed += 1
 
     if not ligs:
-        return (lig_id, [], [], [], [])
+        return (lig_id, [], [], [], [], n_failed)
 
     _WORKER_FP.run_from_iterable(ligs, _WORKER_PROT, n_jobs=1, progress=False)
     p_idxs: list[int] = []
@@ -115,7 +197,7 @@ def _prolif_one_ligand(
                     residues.append(res_str)
                     interactions.append(iname)
                     counts.append(cnt)
-    return (lig_id, p_idxs, residues, interactions, counts)
+    return (lig_id, p_idxs, residues, interactions, counts, n_failed)
 
 
 def extract_prolif_gnina_pocket(
@@ -134,28 +216,37 @@ def extract_prolif_gnina_pocket(
     t0 = time.monotonic()
     box = json.loads((RECEPTORS_DIR / pocket_id / "box.json").read_text())
     pdb_id = box["pdb_id"]
-    sdf_paths = [str(p) for p in sorted((GNINA_POSES_DIR / pocket_id).glob("PHADMET-*.sdf"))]
+    expected = sorted(lid for _, lid, _ in load_all_ligands())
+    sdf_paths = []
+    for lid in expected:
+        fp = GNINA_POSES_DIR / pocket_id / f"{lid}.sdf"
+        if not fp.exists():
+            raise FileNotFoundError(f"Missing GNINA SDF for {pocket_id}/{lid}: {fp}")
+        sdf_paths.append(str(fp))
 
     lig_ids: list[str] = []
     pose_idxs: list[int] = []
     residues: list[str] = []
     interactions: list[str] = []
     counts: list[int] = []
+    total_failed = 0
 
     workers = min(n_workers, os.cpu_count() or 1)
     print(
-        f"[ProLIF {pocket_id}] Computing interactions for {len(sdf_paths)} ligands "
+        f"[ProLIF {pocket_id}] Computing full-receptor interactions for {len(sdf_paths)} ligands "
         f"(workers={workers})",
         flush=True,
     )
     with ProcessPoolExecutor(
         max_workers=workers,
+        mp_context=multiprocessing.get_context("spawn"),
         initializer=_init_prolif_worker,
         initargs=(pocket_id,),
     ) as ex:
-        for i, (lid, p_i, res_l, int_l, cnt_l) in enumerate(
+        for i, (lid, p_i, res_l, int_l, cnt_l, n_fail) in enumerate(
             ex.map(_prolif_one_ligand, sdf_paths, chunksize=16), 1
         ):
+            total_failed += n_fail
             if p_i:
                 lig_ids.extend([lid] * len(p_i))
                 pose_idxs.extend(p_i)
@@ -167,7 +258,8 @@ def extract_prolif_gnina_pocket(
                 eta = (el / i) * (len(sdf_paths) - i) / 60.0
                 print(
                     f"  [ProLIF {pocket_id:15s}] {i:4d}/{len(sdf_paths)} "
-                    f"({len(counts):,d} interactions, {el / 60:.1f}m elapsed, ETA {eta:.1f}m)",
+                    f"({len(counts):,d} interactions, failed_poses={total_failed}, "
+                    f"{el / 60:.1f}m elapsed, ETA {eta:.1f}m)",
                     flush=True,
                 )
 
@@ -192,39 +284,38 @@ def extract_prolif_gnina_pocket(
     )
     os.replace(tmp, dst)
     print(
-        f"[DONE ProLIF {pocket_id}] {n:,d} rows ({dst.stat().st_size / 1e6:.1f} MB) "
-        f"in {(time.monotonic() - t0) / 60:.1f}m -> {dst}",
+        f"[DONE ProLIF {pocket_id}] {n:,d} rows (failed_poses={total_failed}, "
+        f"{dst.stat().st_size / 1e6:.1f} MB) in {(time.monotonic() - t0) / 60:.1f}m -> {dst}",
         flush=True,
     )
     return dst
 
 
-def merge_prolif_gnina(
-    pocket_paths: list[Path],
+def extract_prolif_gnina_all(
+    pocket_ids: list[str] | None = None,
     out_path: Path | None = None,
-    cleanup_pockets: bool = True,
+    n_workers: int = 16,
+    force: bool = False,
 ) -> Path:
-    """Stream per-pocket ProLIF Parquets into features/prolif/gnina.parquet."""
+    """Compute ProLIF for all 15 pockets (resumable per pocket) -> features/prolif/gnina.parquet."""
+    targets = pocket_ids or PRIORITY_PROTEINS
+    pocket_paths = [
+        extract_prolif_gnina_pocket(pid, n_workers=n_workers, force=force) for pid in targets
+    ]
     dst = out_path or (FEATURES_DIR / "prolif" / "gnina.parquet")
     dst.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
     tmp = dst.with_name(f".{dst.name}.tmp")
 
-    ordered = sorted(
-        pocket_paths,
-        key=lambda p: PRIORITY_PROTEINS.index(p.stem)
-        if p.stem in PRIORITY_PROTEINS
-        else len(PRIORITY_PROTEINS),
-    )
     total_rows = 0
-    schema = pq.read_schema(ordered[0])
+    schema = pq.read_schema(pocket_paths[0])
     with pq.ParquetWriter(
         tmp,
         schema,
         compression="zstd",
         use_dictionary=["pdb_id", "pocket_id", "ligand_id", "residue", "interaction"],
     ) as writer:
-        for p in ordered:
+        for p in pocket_paths:
             pf = pq.ParquetFile(p)
             for rg in range(pf.num_row_groups):
                 tbl = pf.read_row_group(rg)
@@ -232,8 +323,7 @@ def merge_prolif_gnina(
                 total_rows += tbl.num_rows
 
     os.replace(tmp, dst)
-    if cleanup_pockets:
-        shutil.rmtree(FEATURES_DIR / "prolif" / "_pockets", ignore_errors=True)
+    shutil.rmtree(FEATURES_DIR / "prolif" / "_pockets", ignore_errors=True)
     print(
         f"[DONE prolif/gnina] {total_rows:,d} rows ({dst.stat().st_size / 1e6:.1f} MB) "
         f"in {time.monotonic() - t0:.1f}s -> {dst}",

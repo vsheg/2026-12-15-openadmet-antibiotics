@@ -2,6 +2,7 @@
 
 import json
 import math
+import multiprocessing
 import os
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -149,10 +150,12 @@ def generate_all_conformers(
     rmsd_thresh: float = 0.5,
     energy_window: float = 10.0,
     seed: int = 42,
-    n_workers: int = 16,
+    n_workers: int = 20,
     force: bool = False,
 ) -> Path:
     """Generate data/processed/etkdgv3/{LIGANDID}.sdf for all 9,298 ligands."""
+    if max_confs > 255:
+        raise ValueError(f"max_confs={max_confs} exceeds uint8 conf_idx limit (255)")
     CONFORMERS_DIR.mkdir(parents=True, exist_ok=True)
     ligands = load_all_ligands()
     manifest_path = CONFORMERS_DIR / "_manifest.json"
@@ -163,6 +166,9 @@ def generate_all_conformers(
             prev.get("n_ligands") == len(ligands)
             and prev.get("max_confs") == max_confs
             and prev.get("n_init") == n_init
+            and prev.get("rmsd_thresh") == rmsd_thresh
+            and prev.get("energy_window") == energy_window
+            and prev.get("seed") == seed
         ):
             print(
                 f"Reusing {len(ligands)} ETKDGv3 conformer ensembles -> {CONFORMERS_DIR}",
@@ -196,7 +202,9 @@ def generate_all_conformers(
         flush=True,
     )
 
-    with ProcessPoolExecutor(max_workers=workers) as ex:
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=multiprocessing.get_context("spawn")
+    ) as ex:
         futs = [ex.submit(_embed_and_prune_one, t) for t in tasks]
         for i, fut in enumerate(as_completed(futs), 1):
             _lig_id, n_c, ff_tag = fut.result()
@@ -251,8 +259,11 @@ def extract_etkdgv3_energies(out_path: Path | None = None) -> Path:
     rel_energies: list[float] = []
 
     nan = math.nan
-    for fp in sorted(CONFORMERS_DIR.glob("PHADMET-*.sdf")):
-        lig_id = fp.stem
+    expected = sorted(lid for _, lid, _ in load_all_ligands())
+    for lig_id in expected:
+        fp = CONFORMERS_DIR / f"{lig_id}.sdf"
+        if not fp.exists():
+            raise FileNotFoundError(f"Missing ETKDGv3 SDF for {lig_id}: {fp}")
         txt = fp.read_text(errors="ignore")
         c_idx = 0
         for raw_block in txt.split("$$$$"):

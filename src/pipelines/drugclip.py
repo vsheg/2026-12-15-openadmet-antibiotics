@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -12,6 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import torch
 import torch.nn.functional as F
+from rdkit import Chem
 from scipy.spatial.distance import cdist
 from torch import nn
 
@@ -24,6 +26,7 @@ from src.config import (
     PDB_DIR,
     RECEPTORS_DIR,
 )
+from src.pipelines.conformers import load_all_ligands
 from src.pipelines.receptors import PRIORITY_PROTEINS, _parse_cif_atoms
 
 DEFAULT_CKPT_PATH = MODELS_DIR / "foundation" / "drugclip" / "checkpoint_best.pt"
@@ -44,6 +47,7 @@ _NON_PROTEIN_TWO_LETTER = {
     "SE", "ZN", "FE", "MG", "MN", "CU", "CL", "BR", "NA", "LI", "SI", "AL", "SN", "AS", "HG", "CR", "GD", "AU",
 }
 
+_MODEL_LOCK = threading.Lock()
 _MODEL_CACHE: dict[str, "DrugCLIPInferenceModel"] = {}
 
 
@@ -73,13 +77,15 @@ class GaussianLayer(nn.Module):
         mean = self.means.weight.float().view(-1)
         std = self.stds.weight.float().view(-1).abs() + 1e-5
         pi = 3.14159
-        return (torch.exp(-0.5 * (((x.float() - mean) / std) ** 2)) / (((2.0 * pi) ** 0.5) * std)).type_as(
-            self.means.weight
-        )
+        return (
+            torch.exp(-0.5 * (((x.float() - mean) / std) ** 2)) / (((2.0 * pi) ** 0.5) * std)
+        ).type_as(self.means.weight)
 
 
 class NonLinearHead(nn.Module):
-    def __init__(self, input_dim: int, out_dim: int, activation_fn: str, hidden: int | None = None) -> None:
+    def __init__(
+        self, input_dim: int, out_dim: int, activation_fn: str, hidden: int | None = None
+    ) -> None:
         super().__init__()
         hidden = input_dim if hidden is None else hidden
         self.linear1 = nn.Linear(input_dim, hidden)
@@ -118,19 +124,48 @@ class SelfMultiheadAttention(nn.Module):
     def forward(self, query: torch.Tensor, attn_bias: torch.Tensor | None = None):
         bsz, tgt_len, embed_dim = query.size()
         q, k, v = self.in_proj(query).chunk(3, dim=-1)
-        q = q.view(bsz, tgt_len, self.num_heads, self.head_dim).transpose(1, 2).contiguous().view(bsz * self.num_heads, tgt_len, self.head_dim) * self.scaling
-        k = k.view(bsz, tgt_len, self.num_heads, self.head_dim).transpose(1, 2).contiguous().view(bsz * self.num_heads, tgt_len, self.head_dim)
-        v = v.view(bsz, tgt_len, self.num_heads, self.head_dim).transpose(1, 2).contiguous().view(bsz * self.num_heads, tgt_len, self.head_dim)
+        q = (
+            q.view(bsz, tgt_len, self.num_heads, self.head_dim)
+            .transpose(1, 2)
+            .contiguous()
+            .view(bsz * self.num_heads, tgt_len, self.head_dim)
+            * self.scaling
+        )
+        k = (
+            k.view(bsz, tgt_len, self.num_heads, self.head_dim)
+            .transpose(1, 2)
+            .contiguous()
+            .view(bsz * self.num_heads, tgt_len, self.head_dim)
+        )
+        v = (
+            v.view(bsz, tgt_len, self.num_heads, self.head_dim)
+            .transpose(1, 2)
+            .contiguous()
+            .view(bsz * self.num_heads, tgt_len, self.head_dim)
+        )
         attn_weights = torch.bmm(q, k.transpose(1, 2))
         if attn_bias is not None:
             attn_weights = attn_weights + attn_bias
         attn_probs = F.softmax(attn_weights, dim=-1, dtype=torch.float32).type_as(attn_weights)
-        o = torch.bmm(attn_probs, v).view(bsz, self.num_heads, tgt_len, self.head_dim).transpose(1, 2).contiguous().view(bsz, tgt_len, embed_dim)
+        o = (
+            torch.bmm(attn_probs, v)
+            .view(bsz, self.num_heads, tgt_len, self.head_dim)
+            .transpose(1, 2)
+            .contiguous()
+            .view(bsz, tgt_len, embed_dim)
+        )
         return self.out_proj(o), attn_weights
 
 
 class TransformerEncoderLayer(nn.Module):
-    def __init__(self, embed_dim: int = 512, ffn_embed_dim: int = 2048, attention_heads: int = 64, activation_fn: str = "gelu", post_ln: bool = False) -> None:
+    def __init__(
+        self,
+        embed_dim: int = 512,
+        ffn_embed_dim: int = 2048,
+        attention_heads: int = 64,
+        activation_fn: str = "gelu",
+        post_ln: bool = False,
+    ) -> None:
         super().__init__()
         self.post_ln = post_ln
         self.activation_fn = _act(activation_fn)
@@ -158,15 +193,33 @@ class TransformerEncoderLayer(nn.Module):
 
 
 class TransformerEncoderWithPair(nn.Module):
-    def __init__(self, encoder_layers: int = 15, embed_dim: int = 512, ffn_embed_dim: int = 2048, attention_heads: int = 64, activation_fn: str = "gelu", post_ln: bool = False) -> None:
+    def __init__(
+        self,
+        encoder_layers: int = 15,
+        embed_dim: int = 512,
+        ffn_embed_dim: int = 2048,
+        attention_heads: int = 64,
+        activation_fn: str = "gelu",
+        post_ln: bool = False,
+    ) -> None:
         super().__init__()
         self.emb_layer_norm = nn.LayerNorm(embed_dim)
         self.final_layer_norm = None if post_ln else nn.LayerNorm(embed_dim)
         self.layers = nn.ModuleList(
-            [TransformerEncoderLayer(embed_dim, ffn_embed_dim, attention_heads, activation_fn, post_ln) for _ in range(encoder_layers)]
+            [
+                TransformerEncoderLayer(
+                    embed_dim, ffn_embed_dim, attention_heads, activation_fn, post_ln
+                )
+                for _ in range(encoder_layers)
+            ]
         )
 
-    def forward(self, emb: torch.Tensor, attn_mask: torch.Tensor, padding_mask: torch.Tensor | None = None) -> torch.Tensor:
+    def forward(
+        self,
+        emb: torch.Tensor,
+        attn_mask: torch.Tensor,
+        padding_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         bsz, seq_len, _ = emb.size()
         x = self.emb_layer_norm(emb)
         if padding_mask is not None and padding_mask.any():
@@ -184,19 +237,40 @@ class TransformerEncoderWithPair(nn.Module):
 
 
 class UniMolEncoder(nn.Module):
-    def __init__(self, vocab_size: int, encoder_layers: int = 15, embed_dim: int = 512, ffn_embed_dim: int = 2048, attention_heads: int = 64, activation_fn: str = "gelu", post_ln: bool = False) -> None:
+    def __init__(
+        self,
+        vocab_size: int,
+        encoder_layers: int = 15,
+        embed_dim: int = 512,
+        ffn_embed_dim: int = 2048,
+        attention_heads: int = 64,
+        activation_fn: str = "gelu",
+        post_ln: bool = False,
+    ) -> None:
         super().__init__()
         self.padding_idx = PAD_IDX
         self.embed_tokens = nn.Embedding(vocab_size, embed_dim, padding_idx=PAD_IDX)
-        self.encoder = TransformerEncoderWithPair(encoder_layers, embed_dim, ffn_embed_dim, attention_heads, activation_fn, post_ln)
+        self.encoder = TransformerEncoderWithPair(
+            encoder_layers, embed_dim, ffn_embed_dim, attention_heads, activation_fn, post_ln
+        )
         self.gbf_proj = NonLinearHead(128, attention_heads, activation_fn)
         self.gbf = GaussianLayer(128, vocab_size * vocab_size)
 
-    def forward(self, src_tokens: torch.Tensor, src_distance: torch.Tensor, src_edge_type: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        src_tokens: torch.Tensor,
+        src_distance: torch.Tensor,
+        src_edge_type: torch.Tensor,
+    ) -> torch.Tensor:
         padding_mask = src_tokens.eq(self.padding_idx)
         x = self.embed_tokens(src_tokens)
         n_node = src_distance.size(-1)
-        bias = self.gbf_proj(self.gbf(src_distance, src_edge_type)).permute(0, 3, 1, 2).contiguous().view(-1, n_node, n_node)
+        bias = (
+            self.gbf_proj(self.gbf(src_distance, src_edge_type))
+            .permute(0, 3, 1, 2)
+            .contiguous()
+            .view(-1, n_node, n_node)
+        )
         return self.encoder(x, attn_mask=bias, padding_mask=padding_mask)[:, 0, :]
 
 
@@ -214,33 +288,55 @@ class DrugCLIPInferenceModel(nn.Module):
         self.holo_distance_project = DistanceHead(512 + 64, "relu")
         self.fuse_project = NonLinearHead(256, 1, "relu")
         self.classification_head = nn.Sequential(
-            nn.Linear(1024, 1024), nn.ReLU(), nn.Linear(1024, 512), nn.ReLU(),
-            nn.Linear(512, 256), nn.ReLU(), nn.Linear(256, 128), nn.ReLU(), nn.Linear(128, 1),
+            nn.Linear(1024, 1024),
+            nn.ReLU(),
+            nn.Linear(1024, 512),
+            nn.ReLU(),
+            nn.Linear(512, 256),
+            nn.ReLU(),
+            nn.Linear(256, 128),
+            nn.ReLU(),
+            nn.Linear(128, 1),
         )
 
-    def encode_mol(self, src_tokens: torch.Tensor, src_distance: torch.Tensor, src_edge_type: torch.Tensor) -> torch.Tensor:
+    def encode_mol(
+        self,
+        src_tokens: torch.Tensor,
+        src_distance: torch.Tensor,
+        src_edge_type: torch.Tensor,
+    ) -> torch.Tensor:
         emb = self.mol_project(self.mol_model(src_tokens, src_distance, src_edge_type))
         return emb / emb.norm(dim=-1, keepdim=True).clamp(min=1e-12)
 
-    def encode_pocket(self, src_tokens: torch.Tensor, src_distance: torch.Tensor, src_edge_type: torch.Tensor) -> torch.Tensor:
+    def encode_pocket(
+        self,
+        src_tokens: torch.Tensor,
+        src_distance: torch.Tensor,
+        src_edge_type: torch.Tensor,
+    ) -> torch.Tensor:
         emb = self.pocket_project(self.pocket_model(src_tokens, src_distance, src_edge_type))
         return emb / emb.norm(dim=-1, keepdim=True).clamp(min=1e-12)
 
 
-def get_drugclip_model(ckpt_path: Path = DEFAULT_CKPT_PATH, device: str = "cuda") -> DrugCLIPInferenceModel:
+def get_drugclip_model(
+    ckpt_path: Path = DEFAULT_CKPT_PATH, device: str = "cuda"
+) -> DrugCLIPInferenceModel:
     key = f"{ckpt_path}:{device}"
-    if key not in _MODEL_CACHE:
-        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-        sd = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
-        model = DrugCLIPInferenceModel()
-        model.load_state_dict(sd, strict=True)
-        _MODEL_CACHE[key] = model.eval().to(device)
-    return _MODEL_CACHE[key]
+    with _MODEL_LOCK:
+        if key not in _MODEL_CACHE:
+            ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+            sd = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
+            model = DrugCLIPInferenceModel()
+            model.load_state_dict(sd, strict=True)
+            _MODEL_CACHE[key] = model.eval().to(device)
+        return _MODEL_CACHE[key]
 
 
 def release_drugclip_model() -> None:
-    _MODEL_CACHE.clear()
-    torch.cuda.empty_cache()
+    with _MODEL_LOCK:
+        _MODEL_CACHE.clear()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
 
 def _normalize_pocket_atom(atom: str) -> str:
@@ -260,25 +356,49 @@ def _normalize_pocket_atom(atom: str) -> str:
 
 
 def _parse_pdb_or_cif_atoms(path: Path) -> tuple[list[dict], list[dict]]:
+    """Parse heavy ATOM and HETATM records (filtering H/D from both, model 1 only)."""
     if path.suffix == ".cif":
         rows = _parse_cif_atoms(path)
-        prot = [{"elem": r["elem"], "chain": r["chain"], "resseq": str(r["resseq"]), "xyz": (r["x"], r["y"], r["z"])} for r in rows if r["record"] == "ATOM"]
-        het = [{"res": r["resname"], "chain": r["chain"], "resseq": str(r["resseq"]), "xyz": (r["x"], r["y"], r["z"])} for r in rows if r["record"] == "HETATM"]
+        prot = [
+            {
+                "elem": r["elem"],
+                "chain": r.get("chain_full", r["chain"]),
+                "resseq": str(r["resseq"]),
+                "xyz": (r["x"], r["y"], r["z"]),
+            }
+            for r in rows
+            if r["record"] == "ATOM" and r["elem"].upper() not in ("H", "D")
+        ]
+        het = [
+            {
+                "res": r["resname"],
+                "chain": r.get("chain_full", r["chain"]),
+                "resseq": str(r["resseq"]),
+                "xyz": (r["x"], r["y"], r["z"]),
+            }
+            for r in rows
+            if r["record"] == "HETATM" and r["elem"].upper() not in ("H", "D")
+        ]
         return prot, het
+
     prot, het = [], []
     for ln in path.read_text(errors="ignore").splitlines():
         if ln.startswith("MODEL ") and prot:
             break
         if ln.startswith(("ATOM  ", "HETATM")):
-            if ln[16:17] not in (" ", "A"):
+            if ln[16:17] not in (" ", "A", "1"):
+                continue
+            elem_raw = ln[76:78].strip() or ln[12:16].strip()
+            if _normalize_pocket_atom(elem_raw) == "H":
                 continue
             xyz = (float(ln[30:38]), float(ln[38:46]), float(ln[46:54]))
             chain, resseq = ln[21:22], ln[22:26].strip()
             if ln.startswith("ATOM  "):
-                elem = ln[76:78].strip() or ln[12:16].strip()
-                prot.append({"elem": elem, "chain": chain, "resseq": resseq, "xyz": xyz})
+                prot.append({"elem": elem_raw, "chain": chain, "resseq": resseq, "xyz": xyz})
             else:
-                het.append({"res": ln[17:20].strip(), "chain": chain, "resseq": resseq, "xyz": xyz})
+                het.append(
+                    {"res": ln[17:20].strip(), "chain": chain, "resseq": resseq, "xyz": xyz}
+                )
     return prot, het
 
 
@@ -290,11 +410,9 @@ def _encode_one_pocket(model: DrugCLIPInferenceModel, path: Path, comp_id: str) 
         groups.setdefault((a["chain"], a["resseq"]), []).append(a["xyz"])
     lig_xyz = np.asarray(max(groups.values(), key=len), dtype=np.float32)
 
-    norm_syms = [_normalize_pocket_atom(a["elem"]) for a in prot]
-    keep = [i for i, s in enumerate(norm_syms) if s != "H"]
-    p_syms = [norm_syms[i] for i in keep]
-    p_xyz = np.asarray([prot[i]["xyz"] for i in keep], dtype=np.float32)
-    p_res = [f"{prot[i]['chain']}:{prot[i]['resseq']}" for i in keep]
+    p_syms = [_normalize_pocket_atom(a["elem"]) for a in prot]
+    p_xyz = np.asarray([a["xyz"] for a in prot], dtype=np.float32)
+    p_res = [f"{a['chain']}:{a['resseq']}" for a in prot]
 
     hit_idx = np.where(cdist(p_xyz, lig_xyz).min(axis=1) <= 6.0)[0]
     hit_res = {p_res[i] for i in hit_idx}
@@ -331,14 +449,31 @@ def _encode_one_pocket(model: DrugCLIPInferenceModel, path: Path, comp_id: str) 
 
 
 def _fast_parse_sdf_heavy(sdf_path: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Fast V2000 SDF parser returning (heavy_token_ids [N_h], coords [N_poses, N_h, 3] float32)."""
+    """Hardened V2000 SDF parser (with RDKit V3000 fallback) -> (heavy_tids [N_h], coords [N_p, N_h, 3])."""
     txt = sdf_path.read_text(errors="ignore")
     blocks = [b for b in txt.split("$$$$") if b.strip()]
     if not blocks:
         return np.zeros(0, dtype=np.int64), np.zeros((0, 0, 3), dtype=np.float32)
 
-    # Determine heavy atom indices and token IDs once from first record
-    lines0 = blocks[0].lstrip("\r\n").splitlines()
+    lines0 = blocks[0].removeprefix("\r\n").removeprefix("\n").splitlines()
+    if len(lines0) < 4 or "V2000" not in lines0[3]:
+        # Fallback to RDKit for V3000 or non-standard records
+        suppl = Chem.SDMolSupplier(str(sdf_path), removeHs=False, sanitize=False)
+        mols = [m for m in suppl if m is not None]
+        if not mols:
+            return np.zeros(0, dtype=np.int64), np.zeros((0, 0, 3), dtype=np.float32)
+        h_idx = [a.GetIdx() for a in mols[0].GetAtoms() if a.GetAtomicNum() != 1][:510]
+        tids = np.array(
+            [MOL_DICT.get(mols[0].GetAtomWithIdx(i).GetSymbol(), UNK_IDX) for i in h_idx],
+            dtype=np.int64,
+        )
+        coords = np.stack(
+            [m.GetConformer().GetPositions()[h_idx].astype(np.float32) for m in mols], axis=0
+        )
+        if coords.shape[1] > 0:
+            coords -= coords.mean(axis=1, keepdims=True)
+        return tids, coords
+
     n_atoms = int(lines0[3][:3])
     heavy_pos: list[int] = []
     token_ids: list[int] = []
@@ -351,16 +486,19 @@ def _fast_parse_sdf_heavy(sdf_path: Path) -> tuple[np.ndarray, np.ndarray]:
     token_ids = token_ids[:510]
     n_h = len(heavy_pos)
     tids = np.asarray(token_ids, dtype=np.int64)
+    if n_h == 0:
+        return tids, np.zeros((len(blocks), 0, 3), dtype=np.float32)
 
     coords = np.empty((len(blocks), n_h, 3), dtype=np.float32)
     for b_idx, blk in enumerate(blocks):
-        lines = blk.lstrip("\r\n").splitlines()
+        lines = blk.removeprefix("\r\n").removeprefix("\n").splitlines()
+        if int(lines[3][:3]) != n_atoms:
+            raise ValueError(f"Atom count changed across records in {sdf_path}")
         for k, a_idx in enumerate(heavy_pos):
             ln = lines[4 + a_idx]
             coords[b_idx, k, 0] = float(ln[0:10])
             coords[b_idx, k, 1] = float(ln[10:20])
             coords[b_idx, k, 2] = float(ln[20:30])
-    # Center every pose at origin
     coords -= coords.mean(axis=1, keepdims=True)
     return tids, coords
 
@@ -371,8 +509,7 @@ def _encode_mol_coords_batched(
     tids_per_mol: list[np.ndarray],
     coords_per_mol: list[np.ndarray],
 ) -> list[np.ndarray]:
-    """Exact-length GPU-batched DrugCLIP encoding with on-GPU cdist & edge_type (0 PAD tokens)."""
-    # Group all poses by exact heavy-atom count for zero-padding Tensor Core saturation
+    """Exact-length GPU-batched DrugCLIP encoding with exact Euclidean cdist & bf16 autocast."""
     by_len: dict[int, list[tuple[int, int]]] = {}
     for m_i, c in enumerate(coords_per_mol):
         n_p, n_h = c.shape[0], c.shape[1]
@@ -385,11 +522,11 @@ def _encode_mol_coords_batched(
     out = [np.zeros((c.shape[0], model.embed_dim), dtype=np.float32) for c in coords_per_mol]
     dev = next(model.parameters()).device
     vocab_sz = len(MOL_VOCAB)
+    amp_dtype = torch.bfloat16 if (dev.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
 
     for n_h in sorted(by_len):
         items = by_len[n_h]
         seq_len = n_h + 2
-        # Dynamic L^2 batch budget (~6-10 GB VRAM on RTX 4090, 95%+ GPU utilization)
         bs = max(16, min(512, 393216 // (seq_len * seq_len)))
         for start in range(0, len(items), bs):
             chunk = items[start : start + bs]
@@ -405,9 +542,12 @@ def _encode_mol_coords_batched(
             tokens = torch.from_numpy(tok_np).to(dev, non_blocking=True)
             coords_t = torch.from_numpy(crd_np).to(dev, non_blocking=True)
             dist = torch.zeros((b, seq_len, seq_len), device=dev, dtype=torch.float32)
-            dist[:, 1:-1, 1:-1] = torch.cdist(coords_t, coords_t, p=2.0)
+            # donot_use_mm avoids 0.0156A non-zero diagonal self-distance error on n_h > 25
+            dist[:, 1:-1, 1:-1] = torch.cdist(
+                coords_t, coords_t, p=2.0, compute_mode="donot_use_mm_for_euclid_dist"
+            )
             edge_type = tokens.unsqueeze(2) * vocab_sz + tokens.unsqueeze(1)
-            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(dev.type == "cuda")):
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=(dev.type == "cuda")):
                 emb = model.encode_mol(tokens, dist, edge_type)
             emb_np = emb.float().cpu().numpy()
             for k, (m_i, p_i) in enumerate(chunk):
@@ -417,10 +557,14 @@ def _encode_mol_coords_batched(
 
 def _fixed_f32_array(mat: np.ndarray) -> pa.FixedSizeListArray:
     mat_c = np.ascontiguousarray(mat, dtype=np.float32)
-    return pa.FixedSizeListArray.from_arrays(pa.array(mat_c.reshape(-1), type=pa.float32()), mat_c.shape[1])
+    return pa.FixedSizeListArray.from_arrays(
+        pa.array(mat_c.reshape(-1), type=pa.float32()), mat_c.shape[1]
+    )
 
 
-def extract_drugclip_pockets(manifest_path: Path | None = None, out_path: Path | None = None) -> Path:
+def extract_drugclip_pockets(
+    manifest_path: Path | None = None, out_path: Path | None = None
+) -> Path:
     """Encode all 44 holo PDB pockets -> data/processed/features/drugclip/pockets.parquet."""
     mp = manifest_path or (PDB_DIR / "proteins_manifest.json")
     dst = out_path or (FEATURES_DIR / "drugclip" / "pockets.parquet")
@@ -449,6 +593,8 @@ def extract_drugclip_pockets(manifest_path: Path | None = None, out_path: Path |
             pocket_ids.append(pocket_id)
 
     mat = np.vstack(embs).astype(np.float32)
+    if not np.isfinite(mat).all():
+        raise RuntimeError("Non-finite DrugCLIP pocket embeddings detected")
     table = pa.table(
         {
             "pdb_id": pa.array(pdb_ids, type=pa.string()),
@@ -473,7 +619,8 @@ def extract_drugclip_etkdgv3(out_path: Path | None = None) -> Path:
     dst.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
 
-    sdf_files = sorted(CONFORMERS_DIR.glob("PHADMET-*.sdf"))
+    expected = sorted(lid for _, lid, _ in load_all_ligands())
+    sdf_files = [CONFORMERS_DIR / f"{lid}.sdf" for lid in expected]
     with ThreadPoolExecutor(max_workers=8) as ex:
         parsed = list(ex.map(_fast_parse_sdf_heavy, sdf_files))
     tids_list = [p[0] for p in parsed]
@@ -489,6 +636,8 @@ def extract_drugclip_etkdgv3(out_path: Path | None = None) -> Path:
         lig_ids.extend([fp.stem] * n)
         conf_idxs.extend(range(n))
     mat = np.vstack(embs_list).astype(np.float32)
+    if not np.isfinite(mat).all():
+        raise RuntimeError("Non-finite DrugCLIP etkdgv3 embeddings detected")
 
     table = pa.table(
         {
@@ -520,7 +669,8 @@ def extract_drugclip_gnina_pocket(pocket_id: str, force: bool = False) -> Path:
 
     t0 = time.monotonic()
     pdb_id = json.loads((RECEPTORS_DIR / pocket_id / "box.json").read_text())["pdb_id"]
-    sdf_files = sorted((GNINA_POSES_DIR / pocket_id).glob("PHADMET-*.sdf"))
+    expected = sorted(lid for _, lid, _ in load_all_ligands())
+    sdf_files = [GNINA_POSES_DIR / pocket_id / f"{lid}.sdf" for lid in expected]
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         parsed = list(ex.map(_fast_parse_sdf_heavy, sdf_files))
@@ -537,6 +687,8 @@ def extract_drugclip_gnina_pocket(pocket_id: str, force: bool = False) -> Path:
         lig_ids.extend([fp.stem] * n)
         pose_idxs.extend(range(n))
     mat = np.vstack(embs_list).astype(np.float32)
+    if not np.isfinite(mat).all():
+        raise RuntimeError(f"Non-finite DrugCLIP GNINA embeddings detected for {pocket_id}")
     n_tot = mat.shape[0]
 
     table = pa.table(
@@ -562,33 +714,30 @@ def extract_drugclip_gnina_pocket(pocket_id: str, force: bool = False) -> Path:
     return dst
 
 
-def merge_drugclip_gnina(
-    pocket_paths: list[Path],
+def extract_drugclip_gnina_all(
+    pocket_ids: list[str] | None = None,
     out_path: Path | None = None,
-    cleanup_pockets: bool = True,
+    force: bool = False,
 ) -> Path:
-    """Stream all 15 per-pocket DrugCLIP Parquets into features/drugclip/gnina.parquet."""
+    """Encode all 15 GNINA pockets with DrugCLIP (resumable per pocket) -> features/drugclip/gnina.parquet."""
+    targets = pocket_ids or PRIORITY_PROTEINS
+    pocket_paths = [extract_drugclip_gnina_pocket(pid, force=force) for pid in targets]
     release_drugclip_model()
+
     dst = out_path or (FEATURES_DIR / "drugclip" / "gnina.parquet")
     dst.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
     tmp = dst.with_name(f".{dst.name}.tmp")
 
-    ordered = sorted(
-        pocket_paths,
-        key=lambda p: PRIORITY_PROTEINS.index(p.stem)
-        if p.stem in PRIORITY_PROTEINS
-        else len(PRIORITY_PROTEINS),
-    )
     total_rows = 0
-    schema = pq.read_schema(ordered[0])
+    schema = pq.read_schema(pocket_paths[0])
     with pq.ParquetWriter(
         tmp,
         schema,
         compression="zstd",
         use_dictionary=["pdb_id", "pocket_id", "ligand_id"],
     ) as writer:
-        for p in ordered:
+        for p in pocket_paths:
             pf = pq.ParquetFile(p)
             for rg in range(pf.num_row_groups):
                 tbl = pf.read_row_group(rg)
@@ -596,8 +745,7 @@ def merge_drugclip_gnina(
                 total_rows += tbl.num_rows
 
     os.replace(tmp, dst)
-    if cleanup_pockets:
-        shutil.rmtree(FEATURES_DIR / "drugclip" / "_pockets", ignore_errors=True)
+    shutil.rmtree(FEATURES_DIR / "drugclip" / "_pockets", ignore_errors=True)
     print(
         f"[DONE drugclip/gnina] {total_rows:,d} rows ({dst.stat().st_size / 1e6:.1f} MB) "
         f"in {time.monotonic() - t0:.1f}s -> {dst}",

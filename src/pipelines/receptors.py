@@ -1,6 +1,7 @@
 """Download RCSB PDB/mmCIF structures and prepare clean GNINA receptors + binding boxes."""
 
 import json
+import shlex
 import urllib.request
 from pathlib import Path
 
@@ -56,24 +57,31 @@ def _parse_cif_atoms(path: Path) -> list[dict]:
                 in_loop = False
                 reading = False
                 continue
-            parts = s.split()
+            try:
+                parts = shlex.split(s)
+            except ValueError:
+                parts = s.split()
             if len(parts) < len(cols):
                 continue
             rec = dict(zip(cols, parts, strict=False))
+            if rec.get("pdbx_PDB_model_num", "1") not in ("1", ".", "?"):
+                continue
             alt = rec.get("label_alt_id", ".")
-            if alt not in (".", "?", "A"):
+            if alt not in (".", "?", "A", "1"):
                 continue
             seq_raw = (
                 rec.get("auth_seq_id", rec.get("label_seq_id", "1"))
                 .replace("?", "1")
                 .replace(".", "1")
             )
+            chain_full = rec.get("auth_asym_id", rec.get("label_asym_id", "A"))
             rows.append(
                 {
                     "record": rec.get("group_PDB", "ATOM"),
-                    "atom_name": rec.get("label_atom_id", "C").strip('"'),
+                    "atom_name": rec.get("label_atom_id", "C").strip("\"'"),
                     "resname": rec.get("label_comp_id", "UNK"),
-                    "chain": rec.get("auth_asym_id", rec.get("label_asym_id", "A"))[:1],
+                    "chain": chain_full[:1],
+                    "chain_full": chain_full,
                     "resseq": int(float(seq_raw)),
                     "x": float(rec["Cartn_x"]),
                     "y": float(rec["Cartn_y"]),
@@ -154,10 +162,11 @@ def prepare_receptor(pocket_id: str, manifest_path: Path | None = None, force: b
 
     if src_path.suffix == ".cif":
         atoms = _parse_cif_atoms(src_path)
-        lig_atoms = [a for a in atoms if a["record"] == "HETATM" and a["resname"] == lig_comp]
-        if lig_atoms:
-            c0, r0 = lig_atoms[0]["chain"], lig_atoms[0]["resseq"]
-            lig_atoms = [a for a in lig_atoms if a["chain"] == c0 and a["resseq"] == r0]
+        lig_groups_cif: dict[tuple[str, int], list[dict]] = {}
+        for a in atoms:
+            if a["record"] == "HETATM" and a["resname"] == lig_comp and a["elem"] not in ("H", "D"):
+                lig_groups_cif.setdefault((a["chain_full"], a["resseq"]), []).append(a)
+        lig_atoms = max(lig_groups_cif.values(), key=len) if lig_groups_cif else []
         rec_atoms = [
             a
             for a in atoms
@@ -225,6 +234,8 @@ def prepare_all_receptors(
     RECEPTORS_DIR.mkdir(parents=True, exist_ok=True)
     metas = [prepare_receptor(pid, manifest_path=manifest_path, force=force) for pid in targets]
     out_manifest = RECEPTORS_DIR / "manifest.json"
-    out_manifest.write_text(json.dumps(metas, indent=2))
+    payload = json.dumps(metas, indent=2)
+    if not out_manifest.exists() or out_manifest.read_text() != payload:
+        out_manifest.write_text(payload)
     print(f"Prepared {len(metas)} receptors -> {RECEPTORS_DIR}", flush=True)
     return out_manifest

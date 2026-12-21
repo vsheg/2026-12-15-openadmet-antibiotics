@@ -18,20 +18,14 @@ from src.pipelines.chemeleon import extract_chemeleon_ligands
 from src.pipelines.conformers import extract_etkdgv3_energies, generate_all_conformers
 from src.pipelines.drugclip import (
     extract_drugclip_etkdgv3,
-    extract_drugclip_gnina_pocket,
+    extract_drugclip_gnina_all,
     extract_drugclip_pockets,
-    merge_drugclip_gnina,
-    release_drugclip_model,
 )
 from src.pipelines.gnina import dock_protein, extract_gnina_scores
-from src.pipelines.prolif_fp import extract_prolif_gnina_pocket, merge_prolif_gnina
+from src.pipelines.prolif_fp import extract_prolif_gnina_all
 from src.pipelines.receptors import PRIORITY_PROTEINS, download_pdbs, prepare_all_receptors
 from src.pipelines.sand import extract_sand_ligands, extract_sand_ref_ligands
-from src.pipelines.unimol2 import (
-    extract_unimol2_etkdgv3,
-    extract_unimol2_gnina_pocket,
-    merge_unimol2_gnina,
-)
+from src.pipelines.unimol2 import extract_unimol2_etkdgv3, extract_unimol2_gnina_all
 
 redun_namespace = "openadmet"
 
@@ -57,7 +51,7 @@ def generate_conformers(
     n_init: int = 50,
     rmsd_thresh: float = 0.5,
     energy_window: float = 10.0,
-    n_workers: int = 16,
+    n_workers: int = 20,
     force: bool = False,
 ) -> File:
     """Build 20 high-quality ETKDGv3+MMFF94s conformers per ligand in data/processed/etkdgv3/."""
@@ -98,7 +92,7 @@ def dock_one_protein(
 def prep_all(
     max_confs: int = 20,
     n_init: int = 50,
-    n_workers: int = 16,
+    n_workers: int = 20,
     force: bool = False,
 ) -> dict[str, File]:
     """Run PDB download, receptor prep, and 20-conformer ETKDGv3 generation."""
@@ -121,7 +115,7 @@ def run_docking_all(
     workers: int = 20,
     max_confs: int = 20,
     n_init: int = 50,
-    n_workers: int = 16,
+    n_workers: int = 20,
     force: bool = False,
 ) -> list[File]:
     """End-to-end DAG: PDBs -> receptors + 20 ETKDGv3 conformers -> GNINA dock all 15 pockets."""
@@ -133,7 +127,9 @@ def run_docking_all(
         n_workers=n_workers,
         force=False,
     )
-    targets = [p.strip() for p in proteins.split(",") if p.strip()] if proteins else PRIORITY_PROTEINS
+    targets = (
+        [p.strip() for p in proteins.split(",") if p.strip()] if proteins else PRIORITY_PROTEINS
+    )
     return [
         dock_one_protein(
             pocket_id=pid,
@@ -170,7 +166,7 @@ def _write_gnina_scores(
 @task()
 def save_gnina_features(proteins: str = "", n_workers: int = 15) -> File:
     """Run (or reuse cached) 15-pocket docking DAG and write gnina/scores.parquet."""
-    pose_manifests = run_docking_all(proteins=proteins, n_workers=20)
+    pose_manifests = run_docking_all(proteins=proteins)
     targets = [p.strip() for p in proteins.split(",") if p.strip()] if proteins else None
     return _write_gnina_scores(pose_manifests=pose_manifests, pockets=targets, n_workers=n_workers)
 
@@ -207,60 +203,43 @@ def save_drugclip_etkdgv3(conformers_manifest: File) -> File:
 
 
 @task(executor="gpu")
-def save_drugclip_gnina_pocket(pocket_id: str, pose_manifest: File, force: bool = False) -> File:
-    """Encode all GNINA poses of one pocket with DrugCLIP."""
-    _ = pose_manifest
-    return File(str(extract_drugclip_gnina_pocket(pocket_id=pocket_id, force=force)))
-
-
-@task()
-def _merge_drugclip_gnina(pocket_files: list[File]) -> File:
-    return File(str(merge_drugclip_gnina([Path(f.path) for f in pocket_files])))
+def save_drugclip_gnina(pose_manifests: list[File], force: bool = False) -> File:
+    """Encode all 3.88M GNINA poses with DrugCLIP (resumable per pocket) -> drugclip/gnina.parquet."""
+    _ = pose_manifests
+    return File(str(extract_drugclip_gnina_all(force=force)))
 
 
 @task(executor="cpu")
-def save_prolif_gnina_pocket(
-    pocket_id: str, pose_manifest: File, n_workers: int = 16, force: bool = False
+def save_prolif_gnina(
+    pose_manifests: list[File],
+    n_workers: int = 16,
+    force: bool = False,
 ) -> File:
-    """Compute sparse ProLIF interaction counts for all poses of one pocket on CPU."""
-    _ = pose_manifest
-    return File(
-        str(extract_prolif_gnina_pocket(pocket_id=pocket_id, n_workers=n_workers, force=force))
-    )
-
-
-@task()
-def _merge_prolif_gnina(pocket_files: list[File]) -> File:
-    return File(str(merge_prolif_gnina([Path(f.path) for f in pocket_files])))
+    """Compute sparse full-receptor ProLIF counts on CPU (resumable per pocket) -> prolif/gnina.parquet."""
+    _ = pose_manifests
+    return File(str(extract_prolif_gnina_all(n_workers=n_workers, force=force)))
 
 
 @task(executor="gpu")
-def save_unimol2_etkdgv3(conformers_manifest: File) -> File:
-    """Encode all 96,668 ETKDGv3 conformers with Uni-Mol2 1.1B -> features/unimol2/etkdgv3.parquet."""
-    _ = conformers_manifest
-    release_drugclip_model()
+def save_unimol2_etkdgv3(
+    conformers_manifest: File,
+    after_drugclip: File | None = None,
+) -> File:
+    """Encode all 96,668 ETKDGv3 conformers with Uni-Mol2 1.1B -> unimol2/etkdgv3.parquet."""
+    _ = (conformers_manifest, after_drugclip)
     return File(str(extract_unimol2_etkdgv3()))
 
 
 @task(executor="gpu")
-def save_unimol2_gnina_pocket(
-    pocket_id: str, pose_manifest: File, parse_workers: int = 8, force: bool = False
+def save_unimol2_gnina(
+    pose_manifests: list[File],
+    after_etkdgv3: File | None = None,
+    parse_workers: int = 8,
+    force: bool = False,
 ) -> File:
-    """Encode all GNINA poses of one pocket with Uni-Mol2 1.1B bf16."""
-    _ = pose_manifest
-    release_drugclip_model()
-    return File(
-        str(
-            extract_unimol2_gnina_pocket(
-                pocket_id=pocket_id, parse_workers=parse_workers, force=force
-            )
-        )
-    )
-
-
-@task()
-def _merge_unimol2_gnina(pocket_files: list[File]) -> File:
-    return File(str(merge_unimol2_gnina([Path(f.path) for f in pocket_files])))
+    """Encode all 3.88M GNINA poses with Uni-Mol2 1.1B bf16 (resumable per pocket) -> unimol2/gnina.parquet."""
+    _ = (pose_manifests, after_etkdgv3)
+    return File(str(extract_unimol2_gnina_all(parse_workers=parse_workers, force=force)))
 
 
 # ── Wave & Full-Store Entrypoints ────────────────────────────────────────────
@@ -268,10 +247,10 @@ def _merge_unimol2_gnina(pocket_files: list[File]) -> File:
 
 @task()
 def build_wave1_features() -> dict[str, File]:
-    """Wave 1 (~1 min): energies, gnina scores, SAND, CheMeleon, DrugCLIP pockets."""
+    """Wave 1 (~15 s): energies, gnina scores, SAND, CheMeleon, DrugCLIP pockets."""
     pdb_mf = fetch_pdbs()
-    conf_mf = generate_conformers(max_confs=20, n_init=50, n_workers=20, force=False)
-    pose_mfs = run_docking_all(n_workers=20)
+    conf_mf = generate_conformers()
+    pose_mfs = run_docking_all()
     return {
         "etkdgv3/energies": _write_etkdgv3_energies(conf_mf),
         "gnina/scores": _write_gnina_scores(pose_manifests=pose_mfs, pockets=None, n_workers=15),
@@ -283,56 +262,27 @@ def build_wave1_features() -> dict[str, File]:
 
 
 @task()
-def _fanout_wave2(
-    conf_mf: File, pose_mfs: list[File], prolif_workers: int = 16
-) -> dict[str, File]:
-    # Runs concurrently on executor="cpu" (16 cores) while GPU handles DrugCLIP + Uni-Mol2
-    prolif_parts = [
-        save_prolif_gnina_pocket(pid, pmf, n_workers=prolif_workers)
-        for pid, pmf in zip(PRIORITY_PROTEINS, pose_mfs, strict=True)
-    ]
-    dc_etkdg = save_drugclip_etkdgv3(conf_mf)
-    dc_parts = [
-        save_drugclip_gnina_pocket(pid, pmf)
-        for pid, pmf in zip(PRIORITY_PROTEINS, pose_mfs, strict=True)
-    ]
-    u2_etkdg = save_unimol2_etkdgv3(conf_mf)
-    return {
-        "prolif/gnina": _merge_prolif_gnina(prolif_parts),
-        "drugclip/etkdgv3": dc_etkdg,
-        "drugclip/gnina": _merge_drugclip_gnina(dc_parts),
-        "unimol2/etkdgv3": u2_etkdg,
-    }
-
-
-@task()
-def build_wave2_features(prolif_workers: int = 16) -> dict[str, File]:
-    """Wave 2: concurrent CPU ProLIF (15 pockets) + GPU DrugCLIP (etkdgv3 + 15 pockets) + GPU Uni-Mol2 etkdgv3."""
-    conf_mf = generate_conformers(max_confs=20, n_init=50, n_workers=20, force=False)
-    pose_mfs = run_docking_all(n_workers=20)
-    return _fanout_wave2(conf_mf=conf_mf, pose_mfs=pose_mfs, prolif_workers=prolif_workers)
-
-
-@task()
-def _fanout_wave3(pose_mfs: list[File], parse_workers: int = 8) -> File:
-    u2_parts = [
-        save_unimol2_gnina_pocket(pid, pmf, parse_workers=parse_workers)
-        for pid, pmf in zip(PRIORITY_PROTEINS, pose_mfs, strict=True)
-    ]
-    return _merge_unimol2_gnina(u2_parts)
-
-
-@task()
-def build_wave3_features(parse_workers: int = 8) -> File:
-    """Wave 3: Uni-Mol2 1.1B bf16 over all 3.88M GNINA poses (15 per-pocket GPU tasks -> merged Parquet)."""
-    pose_mfs = run_docking_all(n_workers=20)
-    return _fanout_wave3(pose_mfs=pose_mfs, parse_workers=parse_workers)
-
-
-@task()
 def build_all_features(prolif_workers: int = 16, parse_workers: int = 8) -> dict[str, File]:
-    """Build all 11 canonical feature Parquet tables from docs/features.md via redun."""
+    """Build all 11 canonical feature tables from docs/features.md with concurrent CPU ProLIF + GPU encoders."""
     w1 = build_wave1_features()
-    w2 = build_wave2_features(prolif_workers=prolif_workers)
-    w3 = build_wave3_features(parse_workers=parse_workers)
-    return {"wave1": w1, "wave2": w2, "unimol2/gnina": w3}
+    conf_mf = generate_conformers()
+    pose_mfs = run_docking_all()
+
+    # CPU-heavy ProLIF runs concurrently on executor="cpu" (16 cores) alongside GPU tasks
+    prolif_gnina = save_prolif_gnina(pose_manifests=pose_mfs, n_workers=prolif_workers)
+
+    # GPU chain ordered cleanly so DrugCLIP finishes and frees VRAM before Uni-Mol2 1.1B loads
+    dc_etkdg = save_drugclip_etkdgv3(conf_mf)
+    dc_gnina = save_drugclip_gnina(pose_manifests=pose_mfs)
+    u2_etkdg = save_unimol2_etkdgv3(conf_mf, after_drugclip=dc_gnina)
+    u2_gnina = save_unimol2_gnina(
+        pose_manifests=pose_mfs, after_etkdgv3=u2_etkdg, parse_workers=parse_workers
+    )
+    return {
+        "wave1": w1,
+        "prolif/gnina": prolif_gnina,
+        "drugclip/etkdgv3": dc_etkdg,
+        "drugclip/gnina": dc_gnina,
+        "unimol2/etkdgv3": u2_etkdg,
+        "unimol2/gnina": u2_gnina,
+    }

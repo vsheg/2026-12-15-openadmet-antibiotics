@@ -6,7 +6,7 @@ def _resolve_assets_root(proj_root: Path) -> Path:
     """Resolve canonical root for gitignored data/ and models/ across worktrees."""
     if env := os.environ.get("OPENADMET_ASSETS_DIR"):
         return Path(env).expanduser().resolve()
-    if (proj_root / "data").exists() or (proj_root / "models").exists():
+    if (proj_root / "data" / "raw").exists():
         return proj_root
     dot_git = proj_root / ".git"
     if dot_git.is_file():

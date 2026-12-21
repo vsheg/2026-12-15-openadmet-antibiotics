@@ -12,5 +12,6 @@ dist/
 data/
 models/
 lightning_logs/
+logs/
 research/*/preds/
 .DS_Store

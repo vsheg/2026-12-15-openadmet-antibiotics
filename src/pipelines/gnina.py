@@ -3,9 +3,11 @@
 import gzip
 import json
 import math
+import multiprocessing
 import os
 import shutil
 import subprocess
+import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -31,9 +33,10 @@ TMP_WORK_ROOT = Path("/tmp/gnina_work")
 
 def _cudnn_env() -> dict[str, str]:
     env = os.environ.copy()
+    py_ver = f"python{sys.version_info.major}.{sys.version_info.minor}"
     candidates = [
-        PROJ_ROOT / ".venv/lib/python3.12/site-packages/nvidia/cudnn/lib",
-        Path(os.sys.prefix) / "lib/python3.12/site-packages/nvidia/cudnn/lib",
+        PROJ_ROOT / f".venv/lib/{py_ver}/site-packages/nvidia/cudnn/lib",
+        Path(sys.prefix) / f"lib/{py_ver}/site-packages/nvidia/cudnn/lib",
     ]
     for c in candidates:
         if c.is_dir():
@@ -167,6 +170,8 @@ def dock_protein(
     force: bool = False,
 ) -> Path:
     """Dock all ligands against pocket_id -> data/processed/gnina/poses/{pocket_id}/{LIGID}.sdf."""
+    if num_modes > 255:
+        raise ValueError(f"num_modes={num_modes} exceeds uint8 pose_idx limit (255)")
     ligands = load_all_ligands()
     all_lig_ids = [lig_id for _, lig_id, _ in ligands]
     poses_dir = GNINA_POSES_DIR / pocket_id
@@ -174,7 +179,15 @@ def dock_protein(
 
     if not force and manifest_path.exists():
         prev = json.loads(manifest_path.read_text())
-        if prev.get("n_ligands") == len(all_lig_ids):
+        if prev.get("n_ligands") == len(all_lig_ids) and (
+            prev.get("migrated_from_shards")
+            or (
+                prev.get("num_modes") == num_modes
+                and prev.get("exhaustiveness") == exhaustiveness
+                and prev.get("cnn_scoring") == cnn_scoring
+                and prev.get("cnn_model") == cnn_model
+            )
+        ):
             print(
                 f"Reusing completed docking for {pocket_id} ({prev['n_ligands']} ligands, "
                 f"{prev.get('n_poses', 0):,} poses) -> {poses_dir}",
@@ -206,7 +219,7 @@ def dock_protein(
 
     t0 = time.monotonic()
     if todo_lig_ids:
-        work_dir = TMP_WORK_ROOT / pocket_id
+        work_dir = TMP_WORK_ROOT / f"{os.getpid()}_{pocket_id}"
         shutil.rmtree(work_dir, ignore_errors=True)
         out_tmp_dir = work_dir / "out"
         out_tmp_dir.mkdir(parents=True, exist_ok=True)
@@ -392,7 +405,9 @@ def extract_gnina_scores(
     workers = min(n_workers, len(tasks), os.cpu_count() or 1)
     tables: list[pa.Table] = []
 
-    with ProcessPoolExecutor(max_workers=workers) as ex:
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=multiprocessing.get_context("spawn")
+    ) as ex:
         for pid, lig_ids, p_idx, m_aff, c_score, c_aff, c_vs in ex.map(
             _parse_protein_scores, tasks
         ):

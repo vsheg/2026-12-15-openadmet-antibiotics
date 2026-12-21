@@ -1,10 +1,13 @@
 """Uni-Mol2 1.1B (bf16, atom_mean) embeddings -> features/unimol2/{etkdgv3,gnina}.parquet."""
 
 import json
+import multiprocessing
 import os
 import shutil
+import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +21,7 @@ from unimol_tools.models.unimolv2 import UniMolV2Model
 
 from src.config import CONFORMERS_DIR, FEATURES_DIR, GNINA_POSES_DIR, MODELS_DIR, RECEPTORS_DIR
 from src.pipelines.conformers import load_all_ligands
+from src.pipelines.drugclip import release_drugclip_model
 from src.pipelines.receptors import PRIORITY_PROTEINS
 
 RDLogger.DisableLog("rdApp.*")
@@ -25,7 +29,9 @@ RDLogger.DisableLog("rdApp.*")
 DEFAULT_CKPT_PATH = (
     MODELS_DIR / "foundation" / "unimol2-1.1B" / "modelzoo" / "1.1B" / "checkpoint.pt"
 )
+MAX_ATOMS = 128
 
+_MODEL_LOCK = threading.Lock()
 _MODEL_CACHE: dict[str, UniMolV2Model] = {}
 _TEMPLATES_CACHE: dict[str, dict[str, Any]] | None = None
 
@@ -34,23 +40,27 @@ def get_unimol2_model(
     ckpt_path: Path = DEFAULT_CKPT_PATH, device: str = "cuda"
 ) -> UniMolV2Model:
     key = f"{ckpt_path}:{device}"
-    if key not in _MODEL_CACHE:
-        model = UniMolV2Model(
-            output_dim=1,
-            model_size="1.1B",
-            pretrained_model_path=str(ckpt_path),
-            remove_hs=True,
-        )
-        model.dtype = torch.bfloat16
-        model.to(device=device, dtype=torch.bfloat16)
-        model.eval()
-        _MODEL_CACHE[key] = model
-    return _MODEL_CACHE[key]
+    with _MODEL_LOCK:
+        if key not in _MODEL_CACHE:
+            release_drugclip_model()
+            model = UniMolV2Model(
+                output_dim=1,
+                model_size="1.1B",
+                pretrained_model_path=str(ckpt_path),
+                remove_hs=True,
+            )
+            model.dtype = torch.bfloat16
+            model.to(device=device, dtype=torch.bfloat16)
+            model.eval()
+            _MODEL_CACHE[key] = model
+        return _MODEL_CACHE[key]
 
 
 def release_unimol2_model() -> None:
-    _MODEL_CACHE.clear()
-    torch.cuda.empty_cache()
+    with _MODEL_LOCK:
+        _MODEL_CACHE.clear()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
 
 def _to_heavy_skeleton(mol: Chem.Mol) -> tuple[Chem.Mol, list[int]]:
@@ -76,11 +86,15 @@ def _build_2d_template_one(args: tuple[str, str]) -> tuple[str, dict[str, Any]]:
     mol = Chem.MolFromSmiles(smi)
     if mol is None:
         raise ValueError(f"Invalid SMILES for {lig_id}: {smi}")
+    if mol.GetNumHeavyAtoms() > MAX_ATOMS:
+        raise ValueError(
+            f"Ligand {lig_id} has {mol.GetNumHeavyAtoms()} heavy atoms > MAX_ATOMS={MAX_ATOMS}"
+        )
     conf = Chem.Conformer(mol.GetNumAtoms())
     for i in range(mol.GetNumAtoms()):
         conf.SetAtomPosition(i, (0.0, 0.0, 0.0))
     mol.AddConformer(conf, assignId=True)
-    feat = mol2unimolv2(mol, max_atoms=128, remove_hs=True)
+    feat = mol2unimolv2(mol, max_atoms=MAX_ATOMS, remove_hs=True)
     return (
         lig_id,
         {
@@ -97,13 +111,16 @@ def _build_2d_template_one(args: tuple[str, str]) -> tuple[str, dict[str, Any]]:
     )
 
 
-def get_2d_templates(n_workers: int = 12) -> dict[str, dict[str, Any]]:
+def get_2d_templates(n_workers: int = 8) -> dict[str, dict[str, Any]]:
     global _TEMPLATES_CACHE
     if _TEMPLATES_CACHE is None:
         t0 = time.monotonic()
         ligands = load_all_ligands()
         tasks = [(lid, smi) for _, lid, smi in ligands]
-        with ProcessPoolExecutor(max_workers=min(n_workers, os.cpu_count() or 1)) as ex:
+        with ProcessPoolExecutor(
+            max_workers=min(n_workers, os.cpu_count() or 1),
+            mp_context=multiprocessing.get_context("spawn"),
+        ) as ex:
             _TEMPLATES_CACHE = dict(ex.map(_build_2d_template_one, tasks, chunksize=64))
         print(
             f"[Uni-Mol2] Built {len(_TEMPLATES_CACHE)} 2D graph templates in "
@@ -114,17 +131,30 @@ def get_2d_templates(n_workers: int = 12) -> dict[str, dict[str, Any]]:
 
 
 def _parse_v2000_heavy_coords(sdf_path: Path) -> np.ndarray:
-    """Fast V2000 SDF parser returning heavy-atom coordinates [N_poses, N_h, 3] float32."""
+    """Hardened V2000 SDF parser (with RDKit fallback) -> heavy-atom coords [N_p, N_h, 3]."""
     txt = sdf_path.read_text(errors="ignore")
     blocks = [b for b in txt.split("$$$$") if b.strip()]
     if not blocks:
         return np.zeros((0, 0, 3), dtype=np.float32)
-    lines0 = blocks[0].lstrip("\r\n").splitlines()
+
+    lines0 = blocks[0].removeprefix("\r\n").removeprefix("\n").splitlines()
+    if len(lines0) < 4 or "V2000" not in lines0[3]:
+        suppl = Chem.SDMolSupplier(str(sdf_path), removeHs=False, sanitize=False)
+        mols = [m for m in suppl if m is not None]
+        if not mols:
+            return np.zeros((0, 0, 3), dtype=np.float32)
+        h_idx = [a.GetIdx() for a in mols[0].GetAtoms() if a.GetAtomicNum() != 1]
+        return np.stack(
+            [m.GetConformer().GetPositions()[h_idx].astype(np.float32) for m in mols], axis=0
+        )
+
     n_atoms = int(lines0[3][:3])
     heavy_idx = [j for j in range(n_atoms) if lines0[4 + j][31:34].strip() != "H"]
     coords = np.empty((len(blocks), len(heavy_idx), 3), dtype=np.float32)
     for b_idx, blk in enumerate(blocks):
-        lines = blk.lstrip("\r\n").splitlines()
+        lines = blk.removeprefix("\r\n").removeprefix("\n").splitlines()
+        if int(lines[3][:3]) != n_atoms:
+            raise ValueError(f"Atom count changed across records in {sdf_path}")
         for k, a_idx in enumerate(heavy_idx):
             ln = lines[4 + a_idx]
             coords[b_idx, k, 0] = float(ln[0:10])
@@ -133,48 +163,74 @@ def _parse_v2000_heavy_coords(sdf_path: Path) -> np.ndarray:
     return coords
 
 
-def _parse_and_align_gnina_ligand(args: tuple[str, str, int]) -> tuple[str, np.ndarray]:
-    """Parse all GNINA poses for one ligand and align heavy atoms to canonical RDKit order."""
+def _bonds_valid(p0: np.ndarray, ref: Chem.Mol, max_len: float = 3.2) -> bool:
+    for bond in ref.GetBonds():
+        u, v = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        if float(np.linalg.norm(p0[u] - p0[v])) > max_len:
+            return False
+    return True
+
+
+def _parse_and_align_gnina_ligand(args: tuple[str, str, int]) -> tuple[str, np.ndarray, str]:
+    """Parse all GNINA poses for one ligand and align heavy atoms to canonical RDKit order.
+
+    3-tier exact-chemistry match (preserving bond orders, charges, H-counts, stereochemistry):
+      1. Sanitized mol0_noh.GetSubstructMatch(ref, useChirality=True)
+      2. Sanitized mol0_noh.GetSubstructMatch(ref, useChirality=False)
+      3. Single-bond heavy-atom skeleton fallback (only if sanitization/exact match fails)
+    """
     sdf_str, smi, expected_n_h = args
     RDLogger.DisableLog("rdApp.*")
     sdf_path = Path(sdf_str)
     lig_id = sdf_path.stem
     raw_coords = _parse_v2000_heavy_coords(sdf_path)
     if raw_coords.shape[0] == 0:
-        return (lig_id, np.zeros((0, expected_n_h, 3), dtype=np.float32))
+        return (lig_id, np.zeros((0, expected_n_h, 3), dtype=np.float32), "empty")
 
-    # Compute heavy-atom skeleton isomorphism ONCE on pose 0 (all poses share GNINA torsion-tree order)
-    perm: list[int] | None = None
     ref = Chem.MolFromSmiles(smi)
-    if ref is not None and raw_coords.shape[1] == expected_n_h:
-        suppl = Chem.SDMolSupplier(str(sdf_path), removeHs=False, sanitize=False)
-        mol0 = suppl[0] if len(suppl) > 0 else None
-        if mol0 is not None:
-            sk_ref, _ = _to_heavy_skeleton(ref)
-            sk_dock, _ = _to_heavy_skeleton(mol0)
-            if sk_dock.GetNumAtoms() == sk_ref.GetNumAtoms():
-                match = sk_dock.GetSubstructMatch(sk_ref)
-                if len(match) == sk_ref.GetNumAtoms():
-                    p0 = raw_coords[0, list(match)]
-                    # Sanity check covalent bond lengths on pose 0
-                    ok = all(
-                        float(np.linalg.norm(p0[b.GetBeginAtomIdx()] - p0[b.GetEndAtomIdx()]))
-                        <= 2.6
-                        for b in sk_ref.GetBonds()
-                    )
-                    if ok:
-                        perm = list(match)
+    if ref is None or raw_coords.shape[1] != expected_n_h:
+        return (lig_id, np.zeros((0, expected_n_h, 3), dtype=np.float32), "failed")
 
-    if perm is not None:
-        aligned = raw_coords[:, perm, :]
-    elif raw_coords.shape[1] == expected_n_h:
-        aligned = raw_coords
-    else:
-        # Rare atom-count mismatch fallback: zero coords matching template length
-        aligned = np.zeros((raw_coords.shape[0], expected_n_h, 3), dtype=np.float32)
+    suppl = Chem.SDMolSupplier(str(sdf_path), removeHs=False, sanitize=False)
+    mol0 = suppl[0] if len(suppl) > 0 else None
+    if mol0 is None:
+        return (lig_id, np.zeros((0, expected_n_h, 3), dtype=np.float32), "failed")
 
+    perm: list[int] | None = None
+    tier = "failed"
+
+    # Tier 1 & 2: full chemistry-preserving substructure isomorphism (bond orders, charges, Hs)
+    with suppress(RuntimeError, ValueError):
+        m_clean = Chem.Mol(mol0)
+        Chem.SanitizeMol(m_clean)
+        # RemoveHs preserves relative heavy-atom order matching raw_coords's non-H indices
+        m_noh = Chem.RemoveHs(m_clean)
+        if m_noh.GetNumAtoms() == expected_n_h:
+            for use_chiral, tag in ((True, "exact_chiral"), (False, "exact_achiral")):
+                match = m_noh.GetSubstructMatch(ref, useChirality=use_chiral)
+                if len(match) == expected_n_h and _bonds_valid(raw_coords[0, list(match)], ref):
+                    perm = list(match)
+                    tier = tag
+                    break
+
+    # Tier 3: heavy-atom skeleton fallback only if sanitization or exact match failed
+    if perm is None:
+        sk_ref, _ = _to_heavy_skeleton(ref)
+        sk_dock, _ = _to_heavy_skeleton(mol0)
+        if sk_dock.GetNumAtoms() == sk_ref.GetNumAtoms():
+            match = sk_dock.GetSubstructMatch(sk_ref)
+            if len(match) == sk_ref.GetNumAtoms() and _bonds_valid(
+                raw_coords[0, list(match)], ref
+            ):
+                perm = list(match)
+                tier = "skeleton"
+
+    if perm is None:
+        return (lig_id, np.zeros((0, expected_n_h, 3), dtype=np.float32), "failed")
+
+    aligned = raw_coords[:, perm, :]
     aligned = aligned - aligned.mean(axis=1, keepdims=True)
-    return (lig_id, aligned.astype(np.float32))
+    return (lig_id, aligned.astype(np.float32), tier)
 
 
 def _forward_atom_mean(
@@ -202,7 +258,6 @@ def _forward_atom_mean(
         [torch.ones(n_mol, 1, device=atom_mask.device, dtype=atom_mask.dtype), atom_mask], dim=1
     ).to(dtype)
     pair_mask = atom_mask_cls.unsqueeze(-1) * atom_mask_cls.unsqueeze(-2)
-    # Zero padding tokens because batches are exact-length grouped -> attn_mask is all zeros
     attn_mask = torch.zeros(
         (n_mol, model.args.encoder_attention_heads, atom_mask_cls.shape[1], atom_mask_cls.shape[1]),
         device=atom_mask.device,
@@ -215,7 +270,9 @@ def _forward_atom_mean(
     pair[:, 1:, 1:, :] = pair[:, 1:, 1:, :] + attn_bias_3d
     pair = pair.to(dtype)
 
-    x, _ = model.encoder(x, pair, atom_mask=atom_mask_cls, pair_mask=pair_mask, attn_mask=attn_mask)
+    x, _ = model.encoder(
+        x, pair, atom_mask=atom_mask_cls, pair_mask=pair_mask, attn_mask=attn_mask
+    )
     valid = atom_mask.to(x.dtype).unsqueeze(-1)
     return (x[:, 1:, :] * valid).sum(dim=1) / valid.sum(dim=1).clamp_min(1.0)
 
@@ -229,7 +286,6 @@ def _encode_templates_with_coords(
     label: str = "",
 ) -> tuple[list[str], np.ndarray, np.ndarray]:
     """Encode all poses across lig_ids_ordered in exact-length dynamic GPU batches (bf16)."""
-    # Map each (lig_idx, pose_idx) to flat output row in strictly canonical order
     flat_lig_ids: list[str] = []
     flat_pose_idxs: list[int] = []
     by_len: dict[int, list[tuple[int, str, int]]] = {}
@@ -259,7 +315,6 @@ def _encode_templates_with_coords(
 
     for length in sorted(by_len):
         items = by_len[length]
-        # Dynamic L^2-aware batch budget for RTX 4090 (24 GB VRAM): saturates bf16 Tensor Cores
         bs = max(8, min(256, 131072 // max(length * length, 1)))
         for start in range(0, len(items), bs):
             chunk = items[start : start + bs]
@@ -317,6 +372,8 @@ def _encode_templates_with_coords(
                 )
                 next_log += max(25_000, n_total // 8)
 
+    if not np.isfinite(out_emb).all():
+        raise RuntimeError(f"Non-finite Uni-Mol2 embeddings detected for {label}")
     return flat_lig_ids, np.asarray(flat_pose_idxs, dtype=np.uint8), out_emb
 
 
@@ -327,21 +384,32 @@ def _fixed_f16_array(mat: np.ndarray) -> pa.FixedSizeListArray:
     )
 
 
-def extract_unimol2_etkdgv3(out_path: Path | None = None) -> Path:
+def extract_unimol2_etkdgv3(out_path: Path | None = None, force: bool = False) -> Path:
     """Encode all 96,668 ETKDGv3 conformers -> features/unimol2/etkdgv3.parquet."""
     dst = out_path or (FEATURES_DIR / "unimol2" / "etkdgv3.parquet")
     dst.parent.mkdir(parents=True, exist_ok=True)
+    if not force and dst.exists() and dst.stat().st_size > 1_000_000:
+        expected_rows = json.loads((CONFORMERS_DIR / "_manifest.json").read_text())[
+            "total_conformers"
+        ]
+        if pq.ParquetFile(dst).metadata.num_rows == expected_rows:
+            print(f"Reusing verified unimol2/etkdgv3 ({expected_rows:,d} rows) -> {dst}", flush=True)
+            return dst
     t0 = time.monotonic()
 
     templates = get_2d_templates()
-    sdf_files = sorted(CONFORMERS_DIR.glob("PHADMET-*.sdf"))
-    lig_ids_ordered = [fp.stem for fp in sdf_files]
+    lig_ids_ordered = sorted(lid for _, lid, _ in load_all_ligands())
 
     coords_by_lig: dict[str, np.ndarray] = {}
-    for fp in sdf_files:
-        crds = _parse_v2000_heavy_coords(fp)
+    for lid in lig_ids_ordered:
+        crds = _parse_v2000_heavy_coords(CONFORMERS_DIR / f"{lid}.sdf")
+        if crds.shape[1] != len(templates[lid]["src_tokens"]):
+            raise ValueError(
+                f"ETKDGv3 heavy-atom count mismatch for {lid}: "
+                f"{crds.shape[1]} vs {len(templates[lid]['src_tokens'])}"
+            )
         crds -= crds.mean(axis=1, keepdims=True)
-        coords_by_lig[fp.stem] = crds.astype(np.float32)
+        coords_by_lig[lid] = crds.astype(np.float32)
 
     model = get_unimol2_model()
     flat_lids, flat_cidxs, emb = _encode_templates_with_coords(
@@ -382,27 +450,41 @@ def extract_unimol2_gnina_pocket(
     t0 = time.monotonic()
     pdb_id = json.loads((RECEPTORS_DIR / pocket_id / "box.json").read_text())["pdb_id"]
     templates = get_2d_templates()
-    sdf_files = sorted((GNINA_POSES_DIR / pocket_id).glob("PHADMET-*.sdf"))
-    lig_ids_ordered = [fp.stem for fp in sdf_files]
+    lig_ids_ordered = sorted(lid for _, lid, _ in load_all_ligands())
 
     tasks = [
-        (str(fp), templates[fp.stem]["smi"], len(templates[fp.stem]["src_tokens"]))
-        for fp in sdf_files
+        (
+            str(GNINA_POSES_DIR / pocket_id / f"{lid}.sdf"),
+            templates[lid]["smi"],
+            len(templates[lid]["src_tokens"]),
+        )
+        for lid in lig_ids_ordered
     ]
-    with ProcessPoolExecutor(max_workers=min(parse_workers, os.cpu_count() or 1)) as ex:
-        coords_by_lig = dict(ex.map(_parse_and_align_gnina_ligand, tasks, chunksize=32))
+    coords_by_lig: dict[str, np.ndarray] = {}
+    tier_counts: dict[str, int] = {}
+    with ProcessPoolExecutor(
+        max_workers=min(parse_workers, os.cpu_count() or 1),
+        mp_context=multiprocessing.get_context("spawn"),
+    ) as ex:
+        for lid, crds, tier in ex.map(_parse_and_align_gnina_ligand, tasks, chunksize=32):
+            coords_by_lig[lid] = crds
+            tier_counts[tier] = tier_counts.get(tier, 0) + 1
+
     print(
         f"[Uni-Mol2 {pocket_id:15s}] Aligned {len(coords_by_lig)} ligands in "
-        f"{time.monotonic() - t0:.1f}s",
+        f"{time.monotonic() - t0:.1f}s | tiers={tier_counts}",
         flush=True,
     )
+    if tier_counts.get("failed", 0) > 0:
+        raise RuntimeError(
+            f"Uni-Mol2 alignment failed for {tier_counts['failed']} ligands in {pocket_id}"
+        )
 
     model = get_unimol2_model()
     flat_lids, flat_pidxs, emb = _encode_templates_with_coords(
         model, templates, lig_ids_ordered, coords_by_lig, label=pocket_id
     )
     n_tot = len(flat_lids)
-    # Write in 65k-row chunks so Peak RAM stays tiny
     tmp = dst.with_name(f".{dst.name}.tmp")
     schema = pa.schema(
         [
@@ -445,33 +527,34 @@ def extract_unimol2_gnina_pocket(
     return dst
 
 
-def merge_unimol2_gnina(
-    pocket_paths: list[Path],
+def extract_unimol2_gnina_all(
+    pocket_ids: list[str] | None = None,
     out_path: Path | None = None,
-    cleanup_pockets: bool = True,
+    parse_workers: int = 8,
+    force: bool = False,
 ) -> Path:
-    """Stream all 15 per-pocket Uni-Mol2 Parquets into features/unimol2/gnina.parquet."""
+    """Encode all 15 GNINA pockets with Uni-Mol2 1.1B (resumable per pocket) -> unimol2/gnina.parquet."""
+    targets = pocket_ids or PRIORITY_PROTEINS
+    pocket_paths = [
+        extract_unimol2_gnina_pocket(pid, parse_workers=parse_workers, force=force)
+        for pid in targets
+    ]
     release_unimol2_model()
+
     dst = out_path or (FEATURES_DIR / "unimol2" / "gnina.parquet")
     dst.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
     tmp = dst.with_name(f".{dst.name}.tmp")
 
-    ordered = sorted(
-        pocket_paths,
-        key=lambda p: PRIORITY_PROTEINS.index(p.stem)
-        if p.stem in PRIORITY_PROTEINS
-        else len(PRIORITY_PROTEINS),
-    )
     total_rows = 0
-    schema = pq.read_schema(ordered[0])
+    schema = pq.read_schema(pocket_paths[0])
     with pq.ParquetWriter(
         tmp,
         schema,
         compression="zstd",
         use_dictionary=["pdb_id", "pocket_id", "ligand_id"],
     ) as writer:
-        for p in ordered:
+        for p in pocket_paths:
             pf = pq.ParquetFile(p)
             for rg in range(pf.num_row_groups):
                 tbl = pf.read_row_group(rg)
@@ -479,8 +562,7 @@ def merge_unimol2_gnina(
                 total_rows += tbl.num_rows
 
     os.replace(tmp, dst)
-    if cleanup_pockets:
-        shutil.rmtree(FEATURES_DIR / "unimol2" / "_pockets", ignore_errors=True)
+    shutil.rmtree(FEATURES_DIR / "unimol2" / "_pockets", ignore_errors=True)
     print(
         f"[DONE unimol2/gnina] {total_rows:,d} rows ({dst.stat().st_size / 1e9:.2f} GB) "
         f"in {time.monotonic() - t0:.1f}s -> {dst}",

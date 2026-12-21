@@ -41,7 +41,12 @@ def extract_chemeleon_ligands(
 
     ligands = load_all_ligands()
     lig_ids = [lid for _, lid, _ in ligands]
-    mol_graphs = [featurizer(Chem.MolFromSmiles(smi)) for _, _, smi in ligands]
+    mol_graphs = []
+    for _, lid, smi in ligands:
+        mol = Chem.MolFromSmiles(smi)
+        if mol is None:
+            raise ValueError(f"CheMeleon failed to parse SMILES for {lid}: {smi!r}")
+        mol_graphs.append(featurizer(mol))
 
     out = np.empty((len(mol_graphs), mp.output_dim), dtype=np.float16)
     for start in range(0, len(mol_graphs), batch_size):
@@ -52,6 +57,8 @@ def extract_chemeleon_ligands(
 
     del mp, agg
     torch.cuda.empty_cache()
+    if not np.isfinite(out).all():
+        raise RuntimeError("Non-finite CheMeleon embeddings detected")
 
     flat = pa.array(np.ascontiguousarray(out).reshape(-1), type=pa.float16())
     table = pa.table(

@@ -389,9 +389,10 @@ def encode_smiles_sand(
     valid_idx, graphs = [], []
     for i, smi in enumerate(smiles):
         g = featurize_smiles(smi)
-        if g is not None:
-            valid_idx.append(i)
-            graphs.append(g)
+        if g is None:
+            raise ValueError(f"SAND failed to parse SMILES at index {i}: {smi!r}")
+        valid_idx.append(i)
+        graphs.append(g)
     dev = next(model.parameters()).device
     for start in range(0, len(graphs), batch_size):
         chunk = graphs[start : start + batch_size]
@@ -406,6 +407,8 @@ def encode_smiles_sand(
         out[valid_idx[start : start + batch_size]] = emb.cpu().numpy()
     del model
     torch.cuda.empty_cache()
+    if not np.isfinite(out).all():
+        raise RuntimeError("Non-finite SAND embeddings detected")
     return out
 
 
