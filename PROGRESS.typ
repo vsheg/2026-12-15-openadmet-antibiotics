@@ -242,6 +242,32 @@
     clf_lb_err: 0.022,
     clf_lb_date: dt(2026, 12, 20, 13, 5),
   ),
+  (
+    date: dt(2026, 12, 22, 18, 29),
+    name: "2026-12-22-autoresearch (ckpt 1: 2026 TFMs + Mega OA)",
+    cv: "7-fold Butina novel",
+    reg_cv: 0.7249,
+    reg_lb: 0.68,
+    reg_lb_err: 0.010,
+    reg_lb_date: dt(2026, 12, 22, 18, 31),
+    clf_cv: 0.5275,
+    clf_lb: 0.39,
+    clf_lb_err: 0.022,
+    clf_lb_date: dt(2026, 12, 22, 18, 31),
+  ),
+  (
+    date: dt(2026, 12, 23, 6, 15),
+    name: "2026-12-22-autoresearch (ckpt 2: Boltz-2 5pk + TL1p-Resid + BayesMCC)",
+    cv: "7-fold Butina novel",
+    reg_cv: 0.7225,
+    reg_lb: 0.68,
+    reg_lb_err: 0.010,
+    reg_lb_date: dt(2026, 12, 23, 8, 7),
+    clf_cv: 0.5145,
+    clf_lb: 0.43,
+    clf_lb_err: 0.022,
+    clf_lb_date: dt(2026, 12, 23, 8, 7),
+  ),
 )
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -481,5 +507,5 @@
 
 #v(4pt)
 #text(size: 7.8pt, fill: rgb("#64748b"))[
-  _Note:_ Experiments up to `2026-12-16-autogluon-multifamily-ensemble` use the frozen 5-fold Murcko scaffold split; `2026-12-16-autogluon-abstractmodel-ensemble` and `2026-12-16-protein-similarity-sand-drugclip` use AutoGluon's internal 8-fold CV (~0.03–0.06 MA-RAE easier in absolute terms).
+  _Note:_ Experiments up to `2026-12-16-autogluon-multifamily-ensemble` use the frozen 5-fold Murcko scaffold split; `2026-12-16-autogluon-abstractmodel-ensemble` and `2026-12-16-protein-similarity-sand-drugclip` use AutoGluon's internal 8-fold CV (~0.03–0.06 MA-RAE easier in absolute terms). `2026-12-22-autoresearch` uses the strictly non-leaking 7-fold pure-novel Taylor–Butina split (`0%` published in val, `Tc < 0.35`, zero outer-val peeking; ~0.045 harder than blind LB).
 ]
