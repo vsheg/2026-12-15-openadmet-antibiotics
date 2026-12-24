@@ -268,6 +268,32 @@
     clf_lb_err: 0.022,
     clf_lb_date: dt(2026, 12, 23, 8, 7),
   ),
+  (
+    date: dt(2026, 12, 23, 20, 25),
+    name: "2026-12-22-autoresearch (ckpt 3: Boltz-2 12pk + Wave2 Ext + AtomAttn + GraphGPS)",
+    cv: "7-fold Butina novel",
+    reg_cv: 0.7189,
+    reg_lb: 0.67,
+    reg_lb_err: 0.010,
+    reg_lb_date: dt(2026, 12, 23, 20, 27),
+    clf_cv: 0.5146,
+    clf_lb: 0.45,
+    clf_lb_err: 0.022,
+    clf_lb_date: dt(2026, 12, 23, 20, 27),
+  ),
+  (
+    date: dt(2026, 12, 24, 10, 6),
+    name: "2026-12-22-autoresearch (ckpt 4: 15pk Boltz-2 + Chai-1 + Ext-UniMol2 + QT(normal) + 2-Pillar)",
+    cv: "7-fold Butina novel",
+    reg_cv: 0.7139,
+    reg_lb: 0.67,
+    reg_lb_err: 0.010,
+    reg_lb_date: dt(2026, 12, 24, 10, 14),
+    clf_cv: 0.5247,
+    clf_lb: 0.44,
+    clf_lb_err: 0.022,
+    clf_lb_date: dt(2026, 12, 24, 10, 14),
+  ),
 )
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

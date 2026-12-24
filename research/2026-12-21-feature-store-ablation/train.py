@@ -29,7 +29,7 @@ EXP_DIR = Path(__file__).resolve().parent
 def _rae(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     m = np.isfinite(y_true) & np.isfinite(y_pred)
     yt, yp = y_true[m], y_pred[m]
-    denom = float(np.mean(np.abs(yt - np.median(yt))))
+    denom = float(np.mean(np.abs(yt - np.mean(yt))))
     return float(np.mean(np.abs(yp - yt)) / max(denom, 1e-12))
 
 

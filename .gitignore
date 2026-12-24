@@ -14,4 +14,6 @@ models/
 lightning_logs/
 logs/
 research/*/preds/
+research/*/cache/
+catboost_info/
 .DS_Store

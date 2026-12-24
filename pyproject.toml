@@ -14,6 +14,7 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
     "autogluon-tabular[catboost,lightgbm,xgboost]>=1.6.3",
     "catboost>=1.2.10",
+    "causilo>=1.5.1",
     "chemprop>=2.1.0",
     "datasets>=3.0.0",
     "lightgbm>=4.7.0",
@@ -26,6 +27,8 @@ dependencies = [
     "redun>=0.51.0",
     "scikit-learn>=1.5.0",
     "scipy>=1.14.0",
+    "structured-data-models>=0.4.0",
+    "tabfm[pytorch]",
     "torch-geometric>=2.8.0",
     "transformers>=5.27.1",
     "xgboost>=3.2.0",
@@ -38,9 +41,15 @@ dev = [
     "ruff>=0.8.0",
 ]
 
+[tool.uv]
+environments = ["sys_platform == 'linux'"]
+
 [tool.uv.build-backend]
 module-name = "src"
 module-root = ""
+
+[tool.uv.sources]
+tabfm = { git = "https://github.com/google-research/tabfm.git" }
 
 [tool.ruff]
 line-length = 99
