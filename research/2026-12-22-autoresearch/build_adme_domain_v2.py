@@ -35,9 +35,13 @@ OH_SMARTS = Chem.MolFromSmarts("[OX2H]")
 
 
 def _load_ext_pka_consensus(n_all: int) -> tuple[np.ndarray, np.ndarray]:
-    """Average leak-free external experimental pKa predictions (acid & base) from Ext-ADME CheMeleon + MoLFormer."""
+    """Average leak-free external experimental pKa predictions (preferring symmetric de-memorized caches when present!)."""
     acid_list, base_list = [], []
-    for fn in ("ext_adme_chemeleon_feats.npz", "ext_adme_molformer_feats.npz", "ext_adme_graphgps_feats.npz"):
+    candidates = [
+        "ext_adme_chemeleon_demem_feats.npz" if (CACHE_DIR / "ext_adme_chemeleon_demem_feats.npz").exists() else "ext_adme_chemeleon_feats.npz",
+        "ext_adme_molformer_demem_feats.npz" if (CACHE_DIR / "ext_adme_molformer_demem_feats.npz").exists() else "ext_adme_molformer_feats.npz",
+    ]
+    for fn in candidates:
         p = CACHE_DIR / fn
         if not p.exists():
             continue

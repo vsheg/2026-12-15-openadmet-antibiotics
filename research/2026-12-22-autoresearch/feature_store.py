@@ -85,14 +85,23 @@ def load_all_feature_blocks(data: dict, include_oneadmet: bool = True) -> dict[s
 
     p_dom = CACHE_DIR / "adme_domain_feats.npz"
     p_dom2 = CACHE_DIR / "adme_domain_v2_feats.npz"
+    p_dom3c = CACHE_DIR / "adme_domain_3d_conf_feats.npz"
+    p_dom3d = CACHE_DIR / "adme_domain_3d_dock_feats.npz"
     if p_dom.exists():
-        dom1 = np.load(p_dom)["X"].astype(np.float32)
+        dom_parts = [np.load(p_dom)["X"].astype(np.float32)]
         if p_dom2.exists():
             dom2 = np.load(p_dom2)["X"].astype(np.float32)
-            out["adme_domain"] = np.hstack([dom1, dom2]).astype(np.float32)
+            dom_parts.append(dom2)
             out["adme_domain_v2"] = dom2
-        else:
-            out["adme_domain"] = dom1
+        if p_dom3c.exists():
+            dom3c = np.load(p_dom3c)["X"].astype(np.float32)
+            dom_parts.append(dom3c)
+            out["adme_domain_3d_conf"] = dom3c
+        if p_dom3d.exists():
+            dom3d = np.load(p_dom3d)["X"].astype(np.float32)
+            dom_parts.append(dom3d)
+            out["adme_domain_3d_dock"] = dom3d
+        out["adme_domain"] = np.hstack(dom_parts).astype(np.float32)
 
     # 6b. Cached Boltz-2 affinity/co-folding scores & PairFormer protein-ligand embeddings (if extracted)
     b2_files = sorted(CACHE_DIR.glob("boltz2_affinity_gnina_*.npz")) + sorted(CACHE_DIR.glob("boltz2_cofold_pocket_*.npz"))

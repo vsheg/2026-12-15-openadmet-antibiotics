@@ -260,17 +260,23 @@ def build_family_balanced_probs(models: dict, names: list[str], ens_oof: np.ndar
 
     # Group available classifiers into orthogonal architectural families and average inside each family first!
     def _family(nm: str) -> str:
-        if nm.startswith("boltz2"):
-            return "boltz2"
-        if nm.startswith("causilo") or nm.startswith("l2_causilo"):
+        if "boltz2" in nm or "chai1" in nm:
+            return "struct3d_cofold"
+        if "causilo" in nm:
             return "causilo"
-        if nm.startswith("kumo") or nm.startswith("l2_kumo"):
+        if "kumo" in nm:
             return "kumo"
+        if "tabpfn" in nm or "tabfm" in nm:
+            return "tabfm"
+        if "catboost" in nm or "lgb" in nm or "xgb" in nm:
+            return "gbdt"
+        if "delta_qsar" in nm or "kernel" in nm or "svr" in nm or "gp" in nm:
+            return "kernel_sar"
         if "molformer" in nm:
             return "molformer"
         if "graphgps" in nm:
             return "graphgps"
-        if "chemprop" in nm or "gnn" in nm or "atom_attn" in nm or "e2e_graph" in nm:
+        if "chemprop" in nm or "gnn" in nm or "atom_attn" in nm or "e2e_graph" in nm or "pure_atom" in nm:
             return "gnn"
         if "unimol2" in nm:
             return "unimol2"

@@ -100,10 +100,18 @@ def _prep_rdkit_ligand(sdf_path: Path, fallback_smi: str) -> tuple[Chem.Mol, np.
         return None
     conf = mol.GetConformer()
     coords = np.zeros((mol.GetNumAtoms(), 3), dtype=np.float32)
+    elem_counts: dict[str, int] = {}
     for i, atom in enumerate(mol.GetAtoms()):
-        # Unique <=4-char name required by Boltz-2 AtomV2 (<U4) & featurizer matching extra_mols
-        sym = atom.GetSymbol()[:1].upper()
-        atom.SetProp("name", f"{sym}{i:03d}"[:4] if i < 1000 else f"X{i % 999:03d}")
+        # Unique <=4-char CCD-style atom name preserving 2-letter elements (CL1, BR1, SI1, C1...) for AtomAttentionEncoder
+        sym = atom.GetSymbol().upper()
+        c_idx = elem_counts.get(sym, 0) + 1
+        elem_counts[sym] = c_idx
+        max_digits = max(1, 4 - len(sym))
+        if c_idx < 10 ** max_digits:
+            aname = f"{sym}{c_idx}"
+        else:
+            aname = f"{sym[:1]}{i}"[:4]
+        atom.SetProp("name", aname)
         pos = conf.GetAtomPosition(i)
         coords[i] = (pos.x, pos.y, pos.z)
     # CRITICAL: Center the RDKit reference conformer (ref_pos) at (0,0,0) while returning world-frame `coords` for StructureV2!

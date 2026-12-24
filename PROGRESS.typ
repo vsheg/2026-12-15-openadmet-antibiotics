@@ -294,6 +294,19 @@
     clf_lb_err: 0.022,
     clf_lb_date: dt(2026, 12, 24, 10, 14),
   ),
+  (
+    date: dt(2026, 12, 24, 21, 43),
+    name: "2026-12-22-autoresearch (ckpt 5: Wave-E Chai-1 3pk + 84 3D-Phys + sym50 UPGMA5F TabFM-L2 + 7F)",
+    cv: "7-fold Butina novel",
+    reg_cv: 0.7131,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5272,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
 )
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
