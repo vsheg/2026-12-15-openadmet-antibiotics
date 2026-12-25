@@ -8,6 +8,7 @@ Modeling repository for the OpenADMET × Phare Bio Antibiotic ADMET Blind Challe
 - Keep code and repo structure minimal (inspired by Cookiecutter Data Science 2.0, no unnecessary boilerplate).
 - Put shared, reusable code under `src/` (imported as `from src.<module> import ...`); keep all experiment-specific code under its experiment folder in `research/`.
 - Changes that improve final metrics by less than `0.01` (`-0.010` MA-RAE or `+0.010` MCC) are noise and must be discarded.
+- Use the canonical **7-fold pure-novel Taylor–Butina** CV split (`data/processed/butina_tc35_novel_7fold_splits.json`, loaded via `src.splits.load_butina_splits()`): `N = 824` novel validation molecules (`0%` published in val, `Tc < 0.35`, cluster-disjoint, `~6,391` / `98.2%` train rows per fold, zero outer-val peeking; details in `docs/splits.md`).
 
 ## Experiments
 
