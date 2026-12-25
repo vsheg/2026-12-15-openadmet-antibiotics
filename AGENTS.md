@@ -7,6 +7,7 @@ Modeling repository for the OpenADMET × Phare Bio Antibiotic ADMET Blind Challe
 - Use Conventional Commits format (`type: description` or `type(scope): description`, e.g., `feat:`, `fix:`, `exp:`, `docs:`, `refactor:`, `chore:`).
 - Keep code and repo structure minimal (inspired by Cookiecutter Data Science 2.0, no unnecessary boilerplate).
 - Put shared, reusable code under `src/` (imported as `from src.<module> import ...`); keep all experiment-specific code under its experiment folder in `research/`.
+- Changes that improve final metrics by less than `0.01` (`-0.010` MA-RAE or `+0.010` MCC) are noise and must be discarded.
 
 ## Experiments
 
