@@ -320,6 +320,19 @@
     clf_lb_err: 0.022,
     clf_lb_date: dt(2026, 12, 25, 10, 55),
   ),
+  (
+    date: dt(2026, 12, 25, 14, 25),
+    name: "2026-12-22-autoresearch (ckpt 7: Zero-Meta Ckpt#3 Restart — cf85 Non-QT + 5pk Chai-1 + E2E v2 + Full Refit)",
+    cv: "7-fold Butina novel",
+    reg_cv: 0.7188,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5435,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
 )
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
