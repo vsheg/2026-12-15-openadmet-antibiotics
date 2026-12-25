@@ -307,6 +307,19 @@
     clf_lb_err: 0.022,
     clf_lb_date: dt(2026, 12, 24, 22, 19),
   ),
+  (
+    date: dt(2026, 12, 25, 7, 32),
+    name: "2026-12-22-autoresearch (ckpt 6: Wave-F Unified 7F UPGMA + cf85 503k/UniMol2 + 5/5 Chai-1 + 4P + Non-QT 999Q)",
+    cv: "7-fold UPGMA TestIW",
+    reg_cv: 0.6919,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5093,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
 )
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

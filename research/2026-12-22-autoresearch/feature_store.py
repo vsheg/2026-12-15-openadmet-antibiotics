@@ -184,6 +184,37 @@ def load_all_feature_blocks(data: dict, include_oneadmet: bool = True) -> dict[s
                 parts.append(iv - np.nanmean(iv, axis=1, keepdims=True))
             out["chai1_scores_all"] = np.hstack(parts).astype(np.float32)
 
+    # 6d. Cached oxpig/AEV-PLIG 3D Atomic-Environment-Vector GATv2 binding affinities & embeddings (if extracted)
+    aev_files = sorted(CACHE_DIR.glob("aev_plig_*.npz"))
+    if aev_files:
+        aev_scores_list, aev_pks = [], []
+        for af in aev_files:
+            pk = af.stem.replace("aev_plig_", "")
+            d_a = np.load(af)
+            if "done" in d_a and int(d_a["done"].sum()) < int(0.95 * n_all):
+                continue
+            sc_raw = d_a["scores"].astype(np.float32)
+            sc = np.where(np.isfinite(sc_raw), sc_raw, np.nan).astype(np.float32)
+            em_raw = d_a["emb"].astype(np.float32)
+            em = np.where(np.isfinite(em_raw), em_raw, 0.0).astype(np.float32)
+            out[f"aev_plig_scores_{pk}"] = sc
+            out[f"aev_plig_emb_{pk}"] = em
+            aev_scores_list.append(sc)
+            aev_pks.append(sc[:, 0:1])
+        if aev_scores_list:
+            import warnings as _wa
+            with _wa.catch_warnings():
+                _wa.simplefilter("ignore", RuntimeWarning)
+                parts = list(aev_scores_list)
+                if len(aev_pks) >= 2:
+                    pv = np.hstack(aev_pks)
+                    parts.append(pv - np.nanmean(pv, axis=1, keepdims=True))
+                cyp_a = [pk for pk in ("CYP3A4", "CYP2D6", "CYP2C9", "CYP1A2", "CYP2C19", "CYP2C8") if f"aev_plig_scores_{pk}" in out]
+                if len(cyp_a) >= 2:
+                    cv = np.hstack([out[f"aev_plig_scores_{pk}"][:, 0:1] for pk in cyp_a])
+                    parts.extend([np.nanmax(cv, axis=1, keepdims=True), np.nanmean(cv, axis=1, keepdims=True)])
+                out["aev_plig_scores_all"] = np.hstack(parts).astype(np.float32)
+
     # 7. Cached leak-free OneADMET transfer features
     if include_oneadmet:
         p_ch = CACHE_DIR / "oneadmet_chemeleon_feats.npz"

@@ -38,8 +38,14 @@ def _load_ext_pka_consensus(n_all: int) -> tuple[np.ndarray, np.ndarray]:
     """Average leak-free external experimental pKa predictions (preferring symmetric de-memorized caches when present!)."""
     acid_list, base_list = [], []
     candidates = [
-        "ext_adme_chemeleon_demem_feats.npz" if (CACHE_DIR / "ext_adme_chemeleon_demem_feats.npz").exists() else "ext_adme_chemeleon_feats.npz",
-        "ext_adme_molformer_demem_feats.npz" if (CACHE_DIR / "ext_adme_molformer_demem_feats.npz").exists() else "ext_adme_molformer_feats.npz",
+        next(
+            (fn for fn in ("ext_adme_chemeleon_cf85_feats.npz", "ext_adme_chemeleon_demem_feats.npz", "ext_adme_chemeleon_feats.npz") if (CACHE_DIR / fn).exists()),
+            "ext_adme_chemeleon_feats.npz",
+        ),
+        next(
+            (fn for fn in ("ext_adme_molformer_cf85_feats.npz", "ext_adme_molformer_demem_feats.npz", "ext_adme_molformer_feats.npz") if (CACHE_DIR / fn).exists()),
+            "ext_adme_molformer_feats.npz",
+        ),
     ]
     for fn in candidates:
         p = CACHE_DIR / fn

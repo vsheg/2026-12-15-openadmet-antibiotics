@@ -12,6 +12,7 @@ Verified by independent EDA & Splitting Strategy Swarm:
 
 from __future__ import annotations
 
+import argparse
 import json
 import time
 
@@ -67,6 +68,11 @@ def _propensity_feats(smiles: list[str], is_pub: np.ndarray, nn_tc: np.ndarray) 
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n-folds", type=int, default=5)
+    args = ap.parse_args()
+    n_folds = int(args.n_folds)
+    out_json = PROCESSED_DATA_DIR / f"upgma_d68_full_{n_folds}fold_splits.json"
     t0 = time.monotonic()
     tr = pd.read_csv(TRAIN_CSV)
     te = pd.read_csv(TEST_CSV)
@@ -139,8 +145,7 @@ def main() -> None:
     sizes = [len(c) for c in clusters]
     print(f"  UPGMA d=0.68 clusters: {len(clusters):,} | max={max(sizes)} | singletons={sum(s==1 for s in sizes)} ({100*sum(s==1 for s in sizes)/n_tr:.1f}%)", flush=True)
 
-    # Multi-objective stratified packing into K=5 folds balancing (N, 5 endpoints, hERG tiers 0/1/2, is_pub, macro>=12, MW>=500, nov_824)!
-    n_folds = 5
+    # Multi-objective stratified packing into K folds balancing (N, 5 endpoints, hERG tiers 0/1/2, is_pub, macro>=12, MW>=500, nov_824)!
     is_pub_tr = nov_tr["is_published_lit"].to_numpy(dtype=bool)
     is_pub_te = nov_te["is_published_lit"].to_numpy(dtype=bool)
     mw_tr = np.array([Descriptors.MolWt(Chem.MolFromSmiles(s)) for s in tr_smis], dtype=np.float64)
@@ -220,7 +225,7 @@ def main() -> None:
 
     payload = {
         "meta": {
-            "name": "C2_UPGMA_d68_Full5F",
+            "name": f"C2_UPGMA_d68_Full{n_folds}F",
             "n_folds": n_folds,
             "upgma_dist_thresh": 0.68,
             "n_train": n_tr,
@@ -238,8 +243,8 @@ def main() -> None:
         "test_iw_weights": [round(float(x), 6) for x in iw],
         "folds": folds,
     }
-    OUT_JSON.write_text(json.dumps(payload))
-    print(f"Saved {OUT_JSON} ({time.monotonic()-t0:.1f}s)", flush=True)
+    out_json.write_text(json.dumps(payload))
+    print(f"Saved {out_json} ({time.monotonic()-t0:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":
