@@ -30,14 +30,6 @@ import lightgbm as lgb
 import numpy as np
 from sklearn.metrics import log_loss, matthews_corrcoef
 
-from eval_leaderboard import bayes_expected_mcc_decode
-from eval_utils import (
-    ALL_REG_TARGETS,
-    PREDS_DIR,
-    evaluate_novel_oof,
-    format_metrics_line,
-    load_canonical_data,
-)
 from common import (
     B2_TARGET_PK,
     TARGET_U2_DOCK,
@@ -46,6 +38,14 @@ from common import (
     _predict_kumo_n,
     _predict_kumo_reg_with_qtier,
     _svd_std_block,
+    bayes_expected_mcc_decode,
+)
+from eval_utils import (
+    ALL_REG_TARGETS,
+    PREDS_DIR,
+    evaluate_novel_oof,
+    format_metrics_line,
+    load_canonical_data,
 )
 from feature_store import load_all_feature_blocks
 
@@ -84,10 +84,7 @@ def _fit_one_split(
     uv_tr, uv_va, uv_te = _svd_std_block(feats["u2_vac_mean_boltz"], tr_idx, va_idx, te_idx, nc=48, seed=seed + 30)
 
     base_scal = np.hstack([
-        feats["boltz2_scores_all"], feats["chai1_scores_all"],
-        feats["adme_domain"], feats["adme_domain_v2"],
-        feats["adme_domain_3d_conf"], feats["adme_domain_3d_dock"],
-        feats["rdkit_2d"],
+        feats["boltz2_scores_all"], feats["chai1_scores_all"], feats["adme_domain"], feats["rdkit_2d"],
     ]).astype(np.float32)
 
     for j, tgt in enumerate(ALL_REG_TARGETS):

@@ -34,14 +34,6 @@ import numpy as np
 from sklearn.metrics import log_loss, matthews_corrcoef
 from sklearn.preprocessing import QuantileTransformer
 
-from eval_leaderboard import bayes_expected_mcc_decode
-from eval_utils import (
-    ALL_REG_TARGETS,
-    PREDS_DIR,
-    evaluate_novel_oof,
-    format_metrics_line,
-    load_canonical_data,
-)
 from common import (
     B2_TARGET_PK,
     TARGET_U2_DOCK,
@@ -50,8 +42,16 @@ from common import (
     _predict_kumo_n,
     _predict_kumo_reg_with_qtier,
     _svd_std_block,
+    bayes_expected_mcc_decode,
     load_all_wave_g_transfer_pool,
     select_fold_topk_transfer,
+)
+from eval_utils import (
+    ALL_REG_TARGETS,
+    PREDS_DIR,
+    evaluate_novel_oof,
+    format_metrics_line,
+    load_canonical_data,
 )
 from feature_store import load_all_feature_blocks
 
@@ -94,8 +94,6 @@ def _fit_one_split(
     P_all: np.ndarray,
     embs: dict[str, np.ndarray],
     mj_all: np.ndarray,
-    b2_emb_keys: list[str],
-    c1_emb_keys: list[str],
     y_eval: np.ndarray,
     kumo_cache: dict,
     seed: int,
@@ -120,9 +118,7 @@ def _fit_one_split(
     eh_tr, eh_va, eh_te = _svd_std_block(embs["ext_herg_emb"], tr_idx, va_idx, te_idx, nc=32, seed=seed + 16)
 
     base_scal = np.hstack([
-        feats["rdkit_2d"], feats["boltz2_scores_all"], feats["chai1_scores_all"],
-        feats["adme_domain"], feats["adme_domain_v2"],
-        feats["adme_domain_3d_conf"], feats["adme_domain_3d_dock"],
+        feats["rdkit_2d"], feats["boltz2_scores_all"], feats["chai1_scores_all"], feats["adme_domain"],
     ]).astype(np.float32)
 
     for j, tgt in enumerate(ALL_REG_TARGETS):
@@ -197,7 +193,7 @@ def main() -> None:
         tr_idx = np.array(splits["folds"][str(k)]["train_idx"], dtype=np.int64)
         va_idx = np.array(splits["folds"][str(k)]["val_idx"], dtype=np.int64)
         vk, tk_p, pkv, pkt, vc, tc_p, pcv, pct = _fit_one_split(
-            tr_idx, va_idx, te_idx, feats, P_all, embs, mj_all, b2_emb_keys, c1_emb_keys, y_eval, kumo_cache, seed=242 + k
+            tr_idx, va_idx, te_idx, feats, P_all, embs, mj_all, y_eval, kumo_cache, seed=242 + k
         )
         oof_k[va_idx], te_k = vk, te_k + tk_p / n_folds
         pr_k_o[va_idx], pr_k_t = pkv, pr_k_t + pkt / n_folds
@@ -209,7 +205,7 @@ def main() -> None:
     tk = time.monotonic()
     all_tr = np.arange(n_tr, dtype=np.int64)
     _, te_k_full, _, pr_k_full, _, te_c_full, _, pr_c_full = _fit_one_split(
-        all_tr, np.array([0], dtype=np.int64), te_idx, feats, P_all, embs, mj_all, b2_emb_keys, c1_emb_keys, y_eval, kumo_cache, seed=888
+        all_tr, np.array([0], dtype=np.int64), te_idx, feats, P_all, embs, mj_all, y_eval, kumo_cache, seed=888
     )
     print(f"  [Clean Full cf85] 100% full-data refit done ({time.monotonic()-tk:.1f}s)", flush=True)
 

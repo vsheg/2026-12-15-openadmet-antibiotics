@@ -456,3 +456,46 @@ class GraphGPSCoFoldNet(nn.Module):
         reg_out = torch.cat([self.task_heads[j](torch.cat([q[:, j], super_tok], dim=-1)) for j in range(5)], dim=-1)
         h_herg = torch.cat([q[:, 4], super_tok], dim=-1)
         return reg_out, self.herg_ord_head(h_herg), self.herg_cls_head(h_herg)
+
+
+def bayes_expected_mcc_decode(probs: np.ndarray, n_sweeps: int = 8) -> np.ndarray:
+    """Zero-parameter, zero-label Bayes-optimal multiclass MCC decoder given calibrated posterior P (N, 3)."""
+    P = np.clip(np.asarray(probs, dtype=np.float64), 1e-6, 1.0 - 1e-6)
+    P /= P.sum(axis=1, keepdims=True)
+    N, K = P.shape
+    yhat = P.argmax(axis=1).astype(np.int64)
+    C = np.zeros((K, K), dtype=np.float64)
+    for j in range(K):
+        C[:, j] = P[yhat == j].sum(axis=0)
+    t = C.sum(axis=1)
+    denom_t = np.sqrt(max(N * N - float(np.sum(t * t)), 1e-12))
+
+    for _ in range(n_sweeps):
+        changed = 0
+        c_cur = float(np.trace(C))
+        p_cur = C.sum(axis=0)
+        for n in range(N):
+            old_j = yhat[n]
+            pn = P[n]
+            c_base = c_cur - pn[old_j]
+            p_cur[old_j] -= 1.0
+            sum_p2_base = float(np.dot(p_cur, p_cur))
+            tp_base = float(np.dot(t, p_cur))
+            best_j, best_v = old_j, -1e9
+            for j in range(K):
+                c_new = c_base + pn[j]
+                tp_new = tp_base + t[j]
+                sp2_new = sum_p2_base + 2.0 * p_cur[j] + 1.0
+                v = (c_new * N - tp_new) / (denom_t * np.sqrt(max(N * N - sp2_new, 1e-12)))
+                if v > best_v:
+                    best_v, best_j = v, j
+            p_cur[best_j] += 1.0
+            c_cur = c_base + pn[best_j]
+            if best_j != old_j:
+                C[:, old_j] -= pn
+                C[:, best_j] += pn
+                yhat[n] = best_j
+                changed += 1
+        if changed == 0:
+            break
+    return yhat.astype(int)

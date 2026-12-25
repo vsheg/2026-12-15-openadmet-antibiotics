@@ -17,7 +17,7 @@ from __future__ import annotations
 import numpy as np
 from sklearn.metrics import log_loss, matthews_corrcoef
 
-from eval_leaderboard import bayes_expected_mcc_decode
+from common import bayes_expected_mcc_decode
 from eval_utils import EXP_DIR, PREDS_DIR, evaluate_novel_oof, load_canonical_data
 from src.submission import save_and_verify_submissions
 

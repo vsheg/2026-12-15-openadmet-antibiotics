@@ -31,21 +31,21 @@ from chemprop.nn import BondMessagePassing
 from rdkit import Chem, RDLogger
 from sklearn.metrics import log_loss, matthews_corrcoef
 
-from eval_leaderboard import bayes_expected_mcc_decode
-from eval_utils import (
-    CACHE_DIR,
-    evaluate_novel_oof,
-    format_metrics_line,
-    load_canonical_data,
-    save_model_preds,
-)
 from common import (
     AtomAttnCoFoldNet,
     _cluster_inner_folds,
     _ord_to_probs,
     _qt_block,
     _std_clip,
+    bayes_expected_mcc_decode,
     load_all_wave_g_transfer_pool,
+)
+from eval_utils import (
+    CACHE_DIR,
+    evaluate_novel_oof,
+    format_metrics_line,
+    load_canonical_data,
+    save_model_preds,
 )
 from feature_store import load_all_feature_blocks
 
@@ -63,8 +63,7 @@ def main() -> None:
     b2_keys = sorted(k for k in feats if k.startswith("boltz2_emb_"))
     c1_keys = sorted(k for k in feats if k.startswith("chai1_emb_"))
     cofold_scal = np.hstack([
-        feats["boltz2_scores_all"], feats["chai1_scores_all"],
-        feats["adme_domain"], feats["adme_domain_v2"], feats["adme_domain_3d_conf"], feats["adme_domain_3d_dock"],
+        feats["boltz2_scores_all"], feats["chai1_scores_all"], feats["adme_domain"],
     ]).astype(np.float32)
 
     print(
