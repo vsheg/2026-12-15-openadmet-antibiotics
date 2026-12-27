@@ -348,16 +348,16 @@
   ),
   (
     date: dt(2026, 12, 27, 5, 25),
-    name: "2026-12-22-autoresearch (ckpt 3 restored: retrained best 0.67 / 0.45 baseline — we pick the best we had)",
+    name: "2026-12-22-autoresearch (ckpt 3 restored: retrained best baseline — we pick the best we had)",
     cv: "7-fold Butina novel",
     reg_cv: 0.7178,
-    reg_lb: none,
-    reg_lb_err: none,
-    reg_lb_date: none,
+    reg_lb: 0.66,
+    reg_lb_err: 0.010,
+    reg_lb_date: dt(2026, 12, 27, 5, 30),
     clf_cv: 0.5115,
-    clf_lb: none,
-    clf_lb_err: none,
-    clf_lb_date: none,
+    clf_lb: 0.44,
+    clf_lb_err: 0.022,
+    clf_lb_date: dt(2026, 12, 27, 5, 30),
   ),
 )
 
