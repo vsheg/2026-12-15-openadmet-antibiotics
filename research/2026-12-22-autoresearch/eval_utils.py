@@ -86,9 +86,7 @@ def load_canonical_data() -> dict:
 
         if col in LOG10_TARGETS:
             y_eq = np.log10(np.clip(vals[eq_m], 1e-6, None))
-            # Fix MDCK raw `< 0` artificial `-3.0` bound -> physically calibrated `-0.50` (verified via ASAP MDR1-MDCKII)
-            lt_fallback = -0.50 if col == "MDCK-MDR1_Papp" else lo_b
-            b_lt = np.where(vals[lt_m] > 0, np.log10(np.clip(vals[lt_m], 1e-6, None)), lt_fallback)
+            b_lt = np.where(vals[lt_m] > 0, np.log10(np.clip(vals[lt_m], 1e-6, None)), lo_b)
             b_gt = np.log10(np.clip(vals[gt_m], 1e-6, None))
         else:
             y_eq, b_lt, b_gt = vals[eq_m], vals[lt_m], vals[gt_m]

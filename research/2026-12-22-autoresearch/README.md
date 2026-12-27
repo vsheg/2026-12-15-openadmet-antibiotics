@@ -171,31 +171,37 @@ Combining all available high-signal representations and data assets—(1) our co
   - **Checkpoint #7 (`build_ckpt7_clean.py`, ZERO meta-fit, `50/50` CV+Full refit, ready for `22:55 UTC` window):**
     - **Track 1 (`50/20/20/10`):** `Nov824 MA-RAE = 0.7188 ± 0.0145` (`HLM 0.8282` `-0.0121` vs Ckpt #3, `MDCK 0.6561`, `PPB 0.5285`, `RPTEC 0.8625`, `hERG 0.5066`). *(Offline Track-1 ceiling confirmed at `~0.66–0.67` LB; breaking `0.61` requires CO-ADD + full ChEMBL-37 SQLite once online.)*
     - **Track 2 (`45/40/15` + zero-param `BayesMCC`):** **`Nov824 LL = 0.5955`** (`-0.0102` vs Ckpt #3 `0.6057`, `Z = +2.0–2.6`), **`Nov824 BayesMCC = 0.5435`** (**`+0.0212` vs Ckpt #3 `0.5223` / `+0.0289` vs Ckpt #3 `0.5146`!**), `Test% = [67.8%, 20.7%, 11.5%]`.
+- 2026-12-26 04:54:00 **Checkpoint #7 Real Blind Public LB Result (`0.68 ± 0.010` Regression, `0.44 ± 0.022` hERG):**
+  - hERG recovered `+0.02` over the single-model Checkpoint #6 (`0.42 → 0.44`), confirming that multi-family diversity helps, while regression stayed at `0.68` because fixed equal weights (`50/20/20/10`) diluted the stronger tabular models on `PPB_fu` and `RPTEC_Cytotoxicity`. Neither track beat Checkpoint #3 (`0.67 / 0.45`).
+- 2026-12-27 05:25:00 **Restored & Retrained Checkpoint #3 (`0.67 ± 0.010` Regression, `0.45 ± 0.022` hERG) — Picking the Best Setup We Had:**
+  - Since none of the changes after Checkpoint #3 improved our blind public leaderboard scores, we rolled back and retrained the exact 16-model Checkpoint #3 pipeline from byte-exact source scripts (12 Boltz-2 protein pockets, 0 Chai-1 pockets, offline OneADMET and Wave-2 leak-free external corpora, per-endpoint sparse L1 regression blending with censoring debiasing, and log-loss-weighted hERG probability blending with Bayes expected-MCC decoding).
+  - **Retrained 7-fold pure-novel Butina validation (`N = 824`, independent read-only audit `PASS`):** Track-1 `MA-RAE = 0.7178 ± 0.0138` (`HLM = 0.8315`, `MDCK = 0.6553`, `PPB = 0.5207`, `RPTEC = 0.8637`, `hERG = 0.5034`); Track-2 `LogLoss = 0.6039`, `MCC = 0.5115 ± 0.0253` (matching original Checkpoint #3's `0.7189` and `LL 0.6040`). Exported verified 2,789-row `submission/adme_rptec.csv` and `submission/herg.csv` (`Test% = [70.0%, 19.3%, 10.8%]`).
 
 # Metrics
 
-## Active 15-Model Orthogonal Champion Pool (Checkpoint #4, 7-Fold Pure-Novel Taylor–Butina, `N = 824`, Zero Peeking)
+## Active 16-Model Pool (Restored Checkpoint #3, 7-Fold Pure-Novel Taylor–Butina, `N = 824`, Zero Peeking)
 
-| Model | Family / View | `MA-RAE` (↓) | `HLM` | `MDCK` | `PPB` | `RPTEC` | `hERG` | `Clf LL` / `MCC` |
+| Model | Family / Role | `MA-RAE` (↓) | `HLM` | `MDCK` | `PPB` | `RPTEC` | `hERG` | `Clf LL` / `BayesMCC` |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`l2_curated_qt_causilo`** | Curated Joint-L1+TabM + QT(normal) Causilo 1.5 (15-pk+Chai1+U2) | **0.7192** | **0.8259** | **0.6579** | **0.5199** | 0.8730 | 0.5090 | 0.6091 / 0.5129* |
-| **`l2_curated_qt_kumo`** | Curated Joint-L1+TabM + QT(normal) Kumo-Large (15-pk+Chai1+U2) | **0.7208** | 0.8293 | 0.6621 | 0.5205 | 0.8713 | 0.5076 | 0.6107 / 0.5073* |
-| **`qt_chain_causilo`** | Cross-Endpoint Chained + QT(normal) Causilo 1.5 (15-pk+Chai1+U2) | 0.7247 | 0.8333 | 0.6677 | 0.5248 | 0.8729 | **0.5058** | 0.6103 / 0.4926* |
-| **`qt_chain_kumo`** | Cross-Endpoint Chained + QT(normal) Kumo-Large (15-pk+Chai1+U2) | 0.7261 | 0.8336 | 0.6697 | 0.5270 | 0.8740 | 0.5074 | 0.6103 / 0.5117 |
-| **`mech_causilo_expert`** | Zero-Bloat Mechanistic Specialist Causilo 1.5 (15-pk+Chai1+U2) | 0.7286 | 0.8537 | 0.6617 | 0.5259 | 0.8731 | 0.5071 | **0.6081** / 0.4870* |
-| **`l2_kumo_adme_v2`** | Joint L1→L2 Kumo-Large (15-pk Boltz2 + Chai1 + Wave2) | 0.7303 | 0.8537 | 0.6758 | 0.5245 | 0.8674 | 0.5118 | 0.6222 / 0.4985 |
-| **`causilo_mega`** | Causilo 1.5 Compact Linear-RPTEC Specialist | 0.7395 | 0.8800 | 0.6973 | 0.5319 | **0.8489** | 0.5345 | 0.6195 / 0.5145 |
-| **`boltz2_causilo_struct`** | Pure 3D/15-pk Boltz-2 + Chai-1 Causilo 1.5 (ZERO OA, 999-Q) | 0.7421 | 0.8706 | 0.6847 | 0.5448 | 0.8683 | 0.5220 | 0.6130 / 0.5099 |
-| **`boltz2_kumo_struct`** | Pure 3D/15-pk Boltz-2 + Chai-1 Kumo-Large (ZERO OA, 999-Q) | 0.7430 | 0.8727 | 0.6819 | 0.5410 | 0.8763 | 0.5201 | 0.6145 / **0.5173** |
-| **`atom_attn_cofold_net`** | End-to-End Atom Transformer + 5 Task Queries + Boltz2 | 0.7583 | 0.8643 | 0.6888 | 0.5689 | 0.9110 | 0.5487 | 0.6458 / 0.4878 |
-| **`ext_adme_molformer_ft_tta8`** | Pure SMILES Ext-ADME MoLFormer-XL + 8× TTA | 0.7583 | 0.8706 | 0.6789 | 0.5850 | 0.8986 | 0.5515 | 0.6333 / 0.5026* |
-| **`gnn_cotrain_ext_cofold`** | Co-Trained 2D Graph + 78k Ext-ADME/60k hERG + Boltz2 | 0.7592 | 0.8766 | 0.6811 | 0.5695 | 0.9096 | 0.5622 | 0.6506 / 0.5176* |
-| **`graphgps_cofold_ft`** | Orthogonal 6-Layer PyG `GraphGPS` + Boltz-2 CoFold | 0.7611 | 0.8810 | 0.6917 | 0.5728 | 0.8990 | 0.5346 | 0.6454 / 0.5026 |
-| **`mm_resmlp_2d_jepa_oa`** | Multi-Task C2 ResMLP (2D+JEPA+OA) | 0.7627 | 0.8722 | 0.7089 | 0.5858 | 0.8839 | 0.5584 | 0.6518 / 0.4840* |
-| **`chemprop_atom_xfmr_pma`** | Pure 2D Chemprop + Graphormer-SPD Atom Transformer (`PMA`) | 0.7945 | 0.9067 | 0.7619 | 0.6135 | 0.8958 | 0.5843 | 0.6716 / 0.4739* |
-| **Nested Ensemble (15m Ckpt 4)** | `Sparse_PerTarget + Inside-Fold TL-1p` / `2-Pillar 75/25 BayesMCC` | **0.7139** | **0.8261** | **0.6582** | **0.5208** | **0.8504** | **0.5050** | **0.6006** / **0.5247*** |
+| **`kumo_adme_resid_v2`** | Residual-boosted Kumo-Large (12-pk Boltz-2 + Wave-2 + 999-Q hERG) | **0.7246** | 0.8383 | **0.6686** | **0.5227** | 0.8689 | 0.5137 | **0.6130** / 0.5172 |
+| **`l2_causilo_adme_v2`** | Two-stage L1→L2 Causilo 1.5 (12-pk Boltz-2 + Wave-2) | 0.7259 | 0.8367 | 0.6769 | 0.5235 | 0.8666 | 0.5143 | 0.6227 / 0.4829 |
+| **`l2_kumo_adme_v2`** | Two-stage L1→L2 Kumo-Large (12-pk Boltz-2 + Wave-2) | 0.7269 | 0.8376 | 0.6770 | 0.5243 | 0.8687 | 0.5146 | 0.6277 / 0.4826 |
+| **`causilo_adme_resid_v2`** | Residual-boosted Causilo 1.5 (12-pk Boltz-2 + Wave-2 + 999-Q hERG) | 0.7284 | 0.8375 | 0.6707 | 0.5247 | 0.8806 | 0.5161 | 0.6182 / 0.4900 |
+| **`causilo_mega_v3`** | Direct Causilo 1.5 (12-pk Boltz-2 + Wave-2 + GraphGPS + 999-Q) | 0.7293 | 0.8368 | 0.6732 | 0.5335 | 0.8738 | 0.5122 | 0.6190 / 0.4903 |
+| **`kumo_mega_v3`** | Direct Kumo-Large (12-pk Boltz-2 + Wave-2 + GraphGPS + 999-Q) | 0.7307 | **0.8351** | 0.6748 | 0.5344 | 0.8783 | **0.5120** | 0.6169 / 0.4854 |
+| **`boltz2_causilo_struct`** | Pure 3D / 12-pocket Boltz-2 Causilo 1.5 (0 external features, 999-Q) | 0.7386 | 0.8681 | 0.6837 | 0.5366 | 0.8660 | 0.5152 | 0.6150 / **0.5395** |
+| **`boltz2_kumo_struct`** | Pure 3D / 12-pocket Boltz-2 Kumo-Large (0 external features, 999-Q) | 0.7408 | 0.8704 | 0.6841 | 0.5419 | 0.8667 | 0.5196 | 0.6182 / 0.5274 |
+| **`mm_tabm_log_rptec`** | Censored multi-task TabM (`log1p` RPTEC) | 0.7420 | 0.8473 | 0.6822 | 0.5544 | 0.8843 | 0.5538 | — / 0.4576 *(reg)* |
+| **`causilo_mega`** | Compact Causilo 1.5 (linear-scale RPTEC specialist) | 0.7430 | 0.8732 | 0.6874 | 0.5514 | **0.8598** | 0.5228 | 0.6316 / 0.4591 |
+| **`ext_adme_molformer_ft_tta8`** | Pure SMILES MoLFormer-XL fine-tuned with 8× TTA | 0.7583 | 0.8706 | 0.6789 | 0.5850 | 0.8986 | 0.5515 | 0.6333 / 0.5026 |
+| **`atom_attn_cofold_net`** | End-to-end Atom Transformer + task cross-attention + Boltz-2 | 0.7589 | 0.8775 | 0.6841 | 0.5715 | 0.9024 | 0.5335 | 0.6487 / 0.4715 |
+| **`gnn_cotrain_ext_cofold`** | Co-trained 2D CheMeleon GNN + external ADME/hERG + Boltz-2 | 0.7592 | 0.8766 | 0.6811 | 0.5695 | 0.9096 | 0.5622 | 0.6506 / 0.5176 |
+| **`mm_resmlp_2d_jepa_oa`** | Censored multi-task ResMLP (2D + Mol-JEPA + OneADMET) | 0.7600 | 0.8757 | 0.6967 | 0.5713 | 0.8963 | 0.5556 | 0.6575 / 0.4743 |
+| **`graphgps_cofold_ft`** | End-to-end 6-layer PyG GraphGPS + Boltz-2 | 0.7752 | 0.8921 | 0.7092 | 0.5804 | 0.9192 | 0.5357 | 0.6431 / 0.4897 |
+| **`kernel_rbf_mm_svr`** | Multi-modal RBF kernel SVR | 0.7810 | 0.8585 | 0.7241 | 0.6147 | 0.9268 | 0.5960 | — / 0.4055 *(reg)* |
+| **Restored Checkpoint #3 (16m)** | `Sparse_PerTarget + TL-1p` / `SparseShrunkLL+Bridge BayesMCC` | **0.7178** | **0.8315** | **0.6553** | **0.5207** | **0.8637** | **0.5034** | **0.6039** / **0.5115** |
 
-*\*Zero-parameter `Bayes Expected-MCC` on 2-Pillar `0.75 * SparseShrunkLL(TFM+Bridge) + 0.25 * Mean(4 E2E Mol/Graph/SMILES)` (`LL = 0.6006`, `MCC = 0.5247 ± 0.0263`, `MacroF1 = 0.6521`, `Test% = [68.6%, 20.4%, 11.0%]`).*
+*Track-2 submission uses zero-parameter Bayes expected-MCC decoding on `SparseShrunkLL+Bridge` (`LL = 0.6039`, `MCC = 0.5115 ± 0.0253`, `Test% = [70.0%, 19.3%, 10.8%]`, `1,951 / 538 / 300` tiers).*
 
 ## Blind Public Leaderboard Checkpoints
 
@@ -209,10 +215,12 @@ Combining all available high-signal representations and data assets—(1) our co
 | **`2026-12-24 22:18`** *(checkpoint 5)* | **`0.67 ± 0.010`** *(tied record)* | **`0.7131 ± 0.0142`** (`TestIW 0.6938`) | `0.44 ± 0.022` | **`0.5272`** (`LL 0.6036`, `TestIW LL 0.5447`) | 15/15 Boltz-2 + 3/5 Chai-1 (`CYP3A4, hERG_KCNH2, MATE1`) + 84 3D physics + 50 LOCO local-SAR + 100% `sym50` 7-family `UPGMA5F Hybrid_60Lin_40TFM` (`Z=+3.22`) × bug-fixed 7F Wave-E (`r=0.995–0.999` vs Ckpt #4 → plateau, not regression) |
 | **`2026-12-25 09:00`** *(Wave-G 10-model stack — superseded by clean single-model below)* | *not submitted* | `TestIW 0.6900` (`HiIW 0.7050`, `Nov 0.7307`) | *not submitted* | `HiIW 0.4771` (`TW 0.5098`, `Nov 0.5287`) | Superseded under `>= 0.01` rule: all 9 extra models + 12 ad-hoc blocks added `< 0.007` over single clean `Causilo 1.5` |
 | **`2026-12-25 10:48`** *(checkpoint 6 — Clean Minimal Single `Causilo 1.5`)* | `0.68 ± 0.011` *(regressed `+0.01` vs Ckpt #3–5 `0.67`)* | **`TestIW 0.6965`** (`All 0.6853`, `HiIW 0.7088`, `Nov 0.7375`) | `0.42 ± 0.022` *(regressed `-0.03` vs Ckpt #3 `0.45`!)* | **`HiIW 0.4710`** (`All 0.5583`, `TW 0.4989`, `Nov 0.5246`) | **REAL BLIND LB (`10:55 UTC`) PROOF:** Single bare `Causilo 1.5` (`cf85`, crushed `SVD-80`, `P_top200` starving 3D `hERG_KCNH2` to `4.5%`, `85.7%` train/fold, zero diversity) lost `+0.01` T1 & `-0.03` T2! CV already warned (`TestIW +0.0065`, `TW MCC -0.0109`, `All MCC -0.0112`, over-predicted Tier 1 `620` vs `541–568`). |
-| **`2026-12-25 14:25`** *(checkpoint 7 — Zero-Meta-Fit Ckpt #3 Restart, ready for `22:55 UTC`)* | *pending* | **`0.7188 ± 0.0145`** (`HLM 0.8282` `-0.0121`) | *pending* | **`0.5435`** (**`LL 0.5955`**, `-0.0102 LL / +0.0212 MCC`!) | Zero-meta-fit fixed weights (`50/20/20/10` T1; `45/40/15` T2 + `BayesMCC`), `98.2%` 7F-Butina + `100%` Full-Data Refit: `cf85` Full-View Non-QT (`LL 0.5976` single!) + Clean Pure-3D (`15pk B2 + 5pk Chai-1`) + E2E `AtomAttn_v2` / `GraphGPS_v2` / `MoLFormer` (`Test% = [67.8%, 20.7%, 11.5%]`). |
+| **`2026-12-26 04:54`** *(checkpoint 7 — Zero-Meta-Fit Ckpt #3 Restart)* | `0.68 ± 0.010` | `0.7188 ± 0.0145` | `0.44 ± 0.022` | `0.5435` (`LL 0.5955`) | Fixed equal weights (`50/20/20/10` T1; `45/40/15` T2) recovered `+0.02` hERG over Ckpt #6 (`0.42 → 0.44`), but did not beat Checkpoint #3 (`0.67 / 0.45`) |
+| **`2026-12-27 05:25`** *(checkpoint 3 restored — final active submission)* | **`0.67 ± 0.010`** *(best setup restored)* | **`0.7178 ± 0.0138`** | **`0.45 ± 0.022`** *(best setup restored)* | **`0.5115`** (`LL 0.6039`) | Retrained & restored exact 16-model Checkpoint #3 (`Test% = [70.0%, 19.3%, 10.8%]`) — **we pick the best we had** |
 
 # Conclusions and conjectures
 
 1. **Zero-peeking pure-novel 7-fold Butina CV (`0.7249`) translates with massive real LB gains (`0.70 → 0.68 ± 0.010`):** Every major scientific upgrade — `Causilo 1.5` & `NVIDIA Kumo-Tabular Large` (exact L1 posterior medians), `Google TabFM 1.0`, Target-Specific Protein Pocket views (`-0.013` on MDCK, `-0.008` on hERG, `#1` on PPB), balanced `k=440` scalar+SVD features (`-0.012` to `-0.013` on HLM), Mega-OneADMET (`506k × 300`), `log1p(RPTEC)`, `TL-1p` censoring debiasing, and pragmatic LOO retirement of 18 legacy/dominated models — combined to deliver a `2.0σ` real public LB breakthrough.
 2. **Hard-imputing censored `< LOQ` rows breaks in-context TFMs (`kumo_cens = 0.8043`), while differentiable `C2_Bounded_MAE_w025` + `TL-1p` excels:** This creates an ideal natural division of labor — `C2` multi-target neural models (`TabM`, `Chemprop`, `MoLFormer`, `Uni-Mol2`) dominate censored `HLM_CLint` (`0.850`), while 2026 L1-median TFMs (`Causilo 1.5`, `Kumo-Tabular Large`) dominate `PPB` (`0.5257`), `RPTEC` (`0.8489`), and `hERG` (`0.5241`). Bridging them via bidirectional residual boosting (Direction A/B) and Joint L1 (OneADMET+OpenADMET) → L2 stacking is the prime lever to push `HLM` and `RPTEC` further.
 3. **Track-2 `hERG_Tier` — VALIDATED ON REAL BLIND LB (`0.39 → 0.43 ± 0.022`, all-time record!):** Under `test_2789`'s higher Tier-0 prevalence (`67.6%` posterior vs `61.2%` on `nov_824`), raw `argmax` collapsed Tier 1 to `9.4%` (`0.39` LB). Switching to 5-pocket Boltz-2 (`44%` weight) + 999-quantile continuous-to-tier posteriors (`LL 0.6148`) + zero-parameter Bayes-optimal Expected-MCC decoding (`Test% = [71.0%, 18.0%, 11.1%]`) immediately jumped real blind LB MCC by **`+0.04` (`0.39 → 0.43 ± 0.022`)**, proving calibrated **LogLoss + BayesMCC** is the true Track-2 compass toward `0.47 ± 0.022`.
+4. **Checkpoint #3 (`0.67 ± 0.010` regression, `0.45 ± 0.022` hERG) is our strongest verified setup — we pick the best we had:** Adding more complexity after Checkpoint #3 plateaued (`0.67 / 0.44` in Checkpoints #4 and #5), while stripping down to a single model or flat weights lost accuracy (`0.68 / 0.42` in Checkpoint #6 and `0.68 / 0.44` in Checkpoint #7). Retraining and restoring Checkpoint #3 gives us a clean, reproducible baseline at our best public leaderboard level.

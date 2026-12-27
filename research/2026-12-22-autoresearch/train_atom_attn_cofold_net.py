@@ -1,45 +1,32 @@
-"""Checkpoint #3 Restart — Upgrade #2: E2E Atom-Attention CoFold Graph Net v2 (`ckpt3_atom_attn_v2`).
+"""Task-Aware Atom-Level Graph Transformer + Multi-Pocket Boltz-2/Chai-1 Cross-Attention Network (`atom_attn_cofold_net`).
 
-Exact faithful recipe of Checkpoint #3's #1 GNN (`atom_attn_cofold_net`, 0.7583, HLM 0.8643):
-  - 7-fold pure-novel Taylor-Butina (`98.2%` train/fold, zero outer val peeking, 4-fold cluster-disjoint inner bag)
-  - 2-layer Atom Transformer over every heavy atom + AttentiveFP GRU super-node + 5 dedicated task queries
-  - Upgraded from Dec-23 (12pk Boltz-2, 0 Chai-1, 257-task MP) to:
-      1. ALL 15/15 Boltz-2 + ALL 5/5 Chai-1 pocket tokens
-      2. 490-task `ext_adme_plus_chemeleon_cf85_mp.pt` pretrained D-MPNN backbone
-      3. 490-task `ext_adme_plus` + 3D `Uni-Mol2 1.1B` external transfer tokens + 84 3D/pH7.4 physics features
-Saves to NEW `.npz` (`ckpt3_atom_attn_v2.npz`) — never overwrites Checkpoint #3 originals.
+Replaces `1/N` MeanAggregation on pretrained CheMeleon D-MPNN (`ext_adme_chemeleon_mp.pt`) with:
+1. Atom-Level 2-Layer Graph Transformer over every heavy atom's pretrained CheMeleon node embedding (no dilution on 40-80 atom antibiotics!).
+2. AttentiveFP-style GRU super-node readout over the atom sequence.
+3. 5 Dedicated Endpoint Cross-Attention Query Tokens ([Q_HLM, Q_MDCK, Q_PPB, Q_RPTEC, Q_hERG]) attending directly over BOTH
+   all heavy atoms in the antibiotic AND all Boltz-2 / Chai-1 protein-ligand pocket tokens + 3D Uni-Mol2 + SMILES + Physics!
+   Each endpoint learns to focus on its own localized chemical soft-spots/toxicophores AND its own matched protein pockets.
+
+Strictly 7-fold pure-novel Taylor-Butina CV (ZERO outer validation peeking, cluster-disjoint 4-fold inner bagging).
 """
 
 from __future__ import annotations
 
-import os
 import time
 from collections import Counter
 
-os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
-os.environ.setdefault("CC", "/usr/bin/gcc-13")
-os.environ.setdefault("TRITON_CACHE_DIR", "/tmp/triton")
-os.environ["HF_HUB_OFFLINE"] = "1"
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
-
 import numpy as np
 import torch
+import torch.nn as nn
 import torch.nn.functional as F
 from chemprop.data import BatchMolGraph
 from chemprop.featurizers import SimpleMoleculeMolGraphFeaturizer
 from chemprop.nn import BondMessagePassing
 from rdkit import Chem, RDLogger
 from sklearn.metrics import log_loss, matthews_corrcoef
+from torch_geometric.utils import to_dense_batch
 
-from common import (
-    AtomAttnCoFoldNet,
-    _cluster_inner_folds,
-    _ord_to_probs,
-    _qt_block,
-    _std_clip,
-    bayes_expected_mcc_decode,
-    load_all_wave_g_transfer_pool,
-)
+from eval_leaderboard import bayes_expected_mcc_decode
 from eval_utils import (
     CACHE_DIR,
     evaluate_novel_oof,
@@ -48,29 +35,151 @@ from eval_utils import (
     save_model_preds,
 )
 from feature_store import load_all_feature_blocks
+from train_e2e_mol_cofold_net import _ord_to_probs, _qt_block, _std_clip
+from train_finetune_gnn import MEGA_CKPT, OA_CKPT, _cluster_inner_folds
 
 RDLogger.DisableLog("rdApp.*")
+
+
+class AttentiveSuperNodeReadout(nn.Module):
+    """AttentiveFP-style iterative GRU super-node attention pooling over padded atom embeddings."""
+
+    def __init__(self, d_model: int, n_steps: int = 2, drop: float = 0.20):
+        super().__init__()
+        self.n_steps = n_steps
+        self.q_proj = nn.Linear(d_model, d_model)
+        self.k_proj = nn.Linear(d_model, d_model)
+        self.v_proj = nn.Linear(d_model, d_model)
+        self.attn_score = nn.Linear(d_model * 2, 1)
+        self.gru = nn.GRUCell(d_model, d_model)
+        self.drop = nn.Dropout(drop)
+        self.norm = nn.LayerNorm(d_model)
+
+    def forward(self, atoms: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        # atoms: (B, L, D), mask: (B, L) bool True=valid
+        mf = mask.float().unsqueeze(-1)
+        s = (atoms * mf).sum(dim=1) / mf.sum(dim=1).clamp(min=1.0)
+        k = self.k_proj(atoms)
+        v = self.v_proj(atoms)
+        for _ in range(self.n_steps):
+            q = self.q_proj(s).unsqueeze(1).expand_as(k)
+            e = F.leaky_relu(self.attn_score(torch.cat([q, k], dim=-1)).squeeze(-1), 0.2)
+            e = e.masked_fill(~mask, -1e4)
+            w = torch.softmax(e, dim=-1).unsqueeze(-1)
+            ctx = (w * self.drop(v)).sum(dim=1)
+            s = self.gru(F.elu(ctx), s)
+        return self.norm(s)
+
+
+class AtomAttnCoFoldNet(nn.Module):
+    """Pretrained CheMeleon atom embeddings -> 2-layer Atom Transformer + GRU Super-Node + 5 Task Queries over Atoms & Pockets."""
+
+    def __init__(self, mp: BondMessagePassing, token_dims: list[int], d_model: int = 256, drop: float = 0.28):
+        super().__init__()
+        self.mp = mp
+        self.atom_proj = nn.Sequential(
+            nn.LayerNorm(mp.output_dim),
+            nn.Dropout(0.15),
+            nn.Linear(mp.output_dim, d_model),
+            nn.LayerNorm(d_model),
+        )
+        atom_layer = nn.TransformerEncoderLayer(
+            d_model=d_model, nhead=8, dim_feedforward=d_model * 3, dropout=drop, activation="gelu", batch_first=True, norm_first=True
+        )
+        self.atom_xfmr = nn.TransformerEncoder(atom_layer, num_layers=2, enable_nested_tensor=False)
+        self.super_readout = AttentiveSuperNodeReadout(d_model, n_steps=2, drop=drop)
+
+        self.tok_projs = nn.ModuleList(
+            [nn.Sequential(nn.Dropout(0.15), nn.Linear(dim, d_model), nn.LayerNorm(d_model)) for dim in token_dims]
+        )
+        self.mod_emb = nn.Parameter(torch.randn(1, len(token_dims), d_model) * 0.02)
+        self.atom_type_emb = nn.Parameter(torch.randn(1, 1, d_model) * 0.02)
+
+        # 5 dedicated endpoint queries: [HLM, MDCK, PPB, RPTEC, hERG] attend directly over [all_atoms, super_node, all_pockets/modalities]!
+        self.task_queries = nn.Parameter(torch.randn(1, 5, d_model) * 0.02)
+        self.cross_attn1 = nn.MultiheadAttention(d_model, num_heads=8, dropout=drop, batch_first=True)
+        self.q_norm1 = nn.LayerNorm(d_model)
+        self.q_ffn1 = nn.Sequential(nn.LayerNorm(d_model), nn.Linear(d_model, d_model * 2), nn.GELU(), nn.Dropout(drop), nn.Linear(d_model * 2, d_model))
+        self.cross_attn2 = nn.MultiheadAttention(d_model, num_heads=8, dropout=drop, batch_first=True)
+        self.q_norm2 = nn.LayerNorm(d_model)
+        self.q_ffn2 = nn.Sequential(nn.LayerNorm(d_model), nn.Linear(d_model, d_model * 2), nn.GELU(), nn.Dropout(drop), nn.Linear(d_model * 2, d_model))
+
+        # Per-task nonlinear readouts (preserving endpoint specialization + shared super-node context)
+        self.task_heads = nn.ModuleList([
+            nn.Sequential(nn.LayerNorm(d_model * 2), nn.Dropout(drop), nn.Linear(d_model * 2, d_model // 2), nn.SiLU(), nn.Dropout(drop), nn.Linear(d_model // 2, 1))
+            for _ in range(5)
+        ])
+        self.herg_ord_head = nn.Sequential(
+            nn.LayerNorm(d_model * 2), nn.Dropout(drop), nn.Linear(d_model * 2, d_model // 2), nn.SiLU(), nn.Dropout(drop), nn.Linear(d_model // 2, 2)
+        )
+        self.herg_cls_head = nn.Sequential(
+            nn.LayerNorm(d_model * 2), nn.Dropout(drop), nn.Linear(d_model * 2, d_model // 2), nn.SiLU(), nn.Dropout(drop), nn.Linear(d_model // 2, 3)
+        )
+
+    def forward(self, bmg: BatchMolGraph, mod_tokens: list[torch.Tensor]):
+        h_v = self.atom_proj(self.mp(bmg))
+        atoms, atom_mask = to_dense_batch(h_v, bmg.batch)  # (B, L, D), (B, L) True=valid
+        atoms = self.atom_xfmr(atoms, src_key_padding_mask=~atom_mask)
+        super_tok = self.super_readout(atoms, atom_mask)  # (B, D)
+
+        m_toks = torch.stack([p(x) for x, p in zip(mod_tokens, self.tok_projs, strict=True)], dim=1) + self.mod_emb
+        B, n_m, _ = m_toks.shape
+
+        # Memory = [all heavy atoms + atom_type_emb, super_tok, all pocket/modality tokens]
+        kv = torch.cat([atoms + self.atom_type_emb, super_tok.unsqueeze(1), m_toks], dim=1)
+        pad_mask = torch.cat([~atom_mask, torch.zeros((B, 1 + n_m), dtype=torch.bool, device=atoms.device)], dim=1)
+
+        q = self.task_queries.expand(B, -1, -1)
+        a1, _ = self.cross_attn1(self.q_norm1(q), kv, kv, key_padding_mask=pad_mask, need_weights=False)
+        q = q + a1
+        q = q + self.q_ffn1(q)
+        a2, _ = self.cross_attn2(self.q_norm2(q), kv, kv, key_padding_mask=pad_mask, need_weights=False)
+        q = q + a2
+        q = q + self.q_ffn2(q)
+
+        reg_preds = []
+        for j in range(5):
+            hj = torch.cat([q[:, j], super_tok], dim=-1)
+            reg_preds.append(self.task_heads[j](hj))
+        reg_out = torch.cat(reg_preds, dim=-1)
+        h_herg = torch.cat([q[:, 4], super_tok], dim=-1)
+        return reg_out, self.herg_ord_head(h_herg), self.herg_cls_head(h_herg)
 
 
 def main() -> None:
     t0 = time.monotonic()
     dev = torch.device("cuda")
     data = load_canonical_data()
-    feats = load_all_feature_blocks(data, include_oneadmet=False)
-    P_all, embs = load_all_wave_g_transfer_pool()
+    feats = load_all_feature_blocks(data, include_oneadmet=True)
     c6a_fold = np.load(CACHE_DIR / "c6a_per_fold.npz")["c6a_fold"]
+
+    dm = np.load(CACHE_DIR / "oneadmet_mega_chemeleon_feats.npz")
+    feats["oa_mega_preds"] = dm["preds"].astype(np.float32)
+    feats["oa_mega_emb"] = dm["emb"].astype(np.float32)
+    p_mmf = CACHE_DIR / "oneadmet_mega_molformer_feats.npz"
+    if p_mmf.exists():
+        d_mmf = np.load(p_mmf)
+        feats["oa_mega_mf_preds"] = d_mmf["preds"].astype(np.float32)
+        feats["oa_mega_mf_emb"] = d_mmf["emb"].astype(np.float32)
+
+    oa_parts = [feats["oa_mega_preds"], feats["oa_chemeleon_preds"], feats["oa_fp_mlp_preds"]]
+    for kp in ("oa_molformer_preds", "oa_mega_mf_preds", "ext_adme_ch_preds", "ext_herg_ch_preds", "ext_adme_mf_preds", "ext_adme_gps_preds", "ext_herg_gps_preds"):
+        if kp in feats:
+            oa_parts.append(feats[kp])
+    p_cb = CACHE_DIR / "oneadmet_chemberta_feats.npz"
+    if p_cb.exists():
+        oa_parts.append(np.load(p_cb)["preds"].astype(np.float32))
+    oa_all_preds = np.hstack(oa_parts).astype(np.float32)
 
     b2_keys = sorted(k for k in feats if k.startswith("boltz2_emb_"))
     c1_keys = sorted(k for k in feats if k.startswith("chai1_emb_"))
-    cofold_scal = np.hstack([
-        feats["boltz2_scores_all"], feats["chai1_scores_all"], feats["adme_domain"],
-    ]).astype(np.float32)
-
-    print(
-        f"Ckpt3 AtomAttn v2: {len(b2_keys)} Boltz-2 + {len(c1_keys)} Chai-1 pockets | "
-        f"scal={cofold_scal.shape} | ext_P={P_all.shape}",
-        flush=True,
-    )
+    cofold_scal = [feats["adme_domain"], feats["gnina_scores"], feats["drugclip_sims"], feats["sand_sims"], feats["prolif_summary"], feats["u2_dock_shifts"]]
+    if "boltz2_scores_all" in feats:
+        cofold_scal.append(feats["boltz2_scores_all"])
+    if "chai1_scores_all" in feats:
+        cofold_scal.append(feats["chai1_scores_all"])
+    cofold_scal_mat = np.hstack(cofold_scal).astype(np.float32)
+    print(f"Atom-Level Transformer + CoFold Net: {len(b2_keys)} Boltz-2 + {len(c1_keys)} Chai-1 pockets | scal={cofold_scal_mat.shape} | oa={oa_all_preds.shape}", flush=True)
 
     featurizer = SimpleMoleculeMolGraphFeaturizer()
     all_smis = data["train_df"]["SMILES"].astype(str).tolist() + data["test_df"]["SMILES"].astype(str).tolist()
@@ -83,11 +192,8 @@ def main() -> None:
     cluster_ids = np.array(splits["cluster_id"], dtype=np.int64)
     te_idx = np.arange(n_tr, n_tr + n_te, dtype=np.int64)
     te_graphs = [pb_graphs[i] for i in te_idx]
-
-    # Pretrained 490-task cf85 CheMeleon backbone
-    mp_ckpt = CACHE_DIR / "ext_adme_plus_chemeleon_cf85_mp.pt"
-    assert mp_ckpt.exists(), f"Missing {mp_ckpt}"
-    sd = torch.load(mp_ckpt, map_location="cpu", weights_only=False)
+    ext_mp = CACHE_DIR / "ext_adme_chemeleon_mp.pt"
+    sd = torch.load(ext_mp if ext_mp.exists() else (MEGA_CKPT if MEGA_CKPT.exists() else OA_CKPT), map_location="cpu", weights_only=False)
 
     oof = np.full((n_tr, 5), np.nan, dtype=np.float32)
     te_reg = np.zeros((n_te, 5), dtype=np.float64)
@@ -97,11 +203,6 @@ def main() -> None:
     n_inner, epochs, bs = 4, 24, 64
     tgt_w_t = torch.tensor([1.40, 1.15, 1.00, 1.50, 0.80], dtype=torch.float32, device=dev)
 
-    emb_sources = (
-        [feats[ek] for ek in b2_keys + c1_keys + ["u2_dock_all15_cnn", "u2_vac_mean_boltz"]]
-        + [embs[k_] for k_ in ("oa_mega_emb", "ext_ch_emb", "ext_mf_emb", "ext_gps_emb", "ext_u2_emb", "ext_herg_emb")]
-    )
-
     for k in range(n_folds):
         tk = time.monotonic()
         tr_idx = np.array(splits["folds"][str(k)]["train_idx"], dtype=np.int64)
@@ -109,10 +210,11 @@ def main() -> None:
         va_graphs = [pb_graphs[i] for i in va_idx]
 
         m_tr, m_va, m_te = [], [], []
-        for src in emb_sources:
-            a, b, c = _std_clip(src, tr_idx, va_idx, te_idx)
+        extra_emb_keys = [k_ for k_ in ("oa_mega_mf_emb", "ext_adme_ch_emb", "ext_herg_ch_emb", "ext_adme_mf_emb", "ext_adme_gps_emb", "ext_herg_gps_emb") if k_ in feats]
+        for ek in b2_keys + c1_keys + ["u2_dock_all15_cnn", "u2_vac_mean_boltz", "oa_mega_emb"] + extra_emb_keys:
+            a, b, c = _std_clip(feats[ek], tr_idx, va_idx, te_idx)
             m_tr.append(a); m_va.append(b); m_te.append(c)
-        for mat in (cofold_scal, P_all, np.hstack([feats["rdkit_2d"], c6a_fold[k]])):
+        for mat in (cofold_scal_mat, oa_all_preds, np.hstack([feats["rdkit_2d"], c6a_fold[k]])):
             a, b, c = _qt_block(mat, tr_idx, va_idx, te_idx, seed=42 + k)
             m_tr.append(a); m_va.append(b); m_te.append(c)
 
@@ -155,8 +257,8 @@ def main() -> None:
             in_tr_t, in_va_t = torch.from_numpy(in_tr).to(dev), torch.from_numpy(in_va).to(dev)
             y_iv, t_iv = y_ev_orig[in_va], tier_all[in_va]
 
-            torch.manual_seed(5142 + 100 * k + s)
-            rng = np.random.default_rng(5142 + 100 * k + s)
+            torch.manual_seed(5042 + 100 * k + s)
+            rng = np.random.default_rng(5042 + 100 * k + s)
             mp = BondMessagePassing(**sd["hyper_parameters"])
             mp.load_state_dict(sd["state_dict"])
             model = AtomAttnCoFoldNet(mp, tok_dims, d_model=256, drop=0.28).to(dev)
@@ -260,18 +362,16 @@ def main() -> None:
         te_reg += te_r_bag / n_folds
         oof_pr[va_idx] = va_p_bag.astype(np.float32)
         te_pr += te_p_bag / n_folds
-        print(f"  [Ckpt3 AtomAttn v2] fold {k}/{n_folds-1} done ({time.monotonic()-tk:.1f}s)", flush=True)
+        print(f"  atom_attn_cofold_net fold {k}/{n_folds-1} done ({time.monotonic()-tk:.1f}s)", flush=True)
 
     m = evaluate_novel_oof(oof[nov_idx], data)
     ht_n = data["herg_tier"][nov_idx]
     mhn = np.isfinite(ht_n)
-    pn = np.clip(oof_pr[nov_idx][mhn], 1e-6, 1.0)
-    pn /= pn.sum(axis=1, keepdims=True)
-    ll = float(log_loss(ht_n[mhn].astype(int), pn, labels=[0, 1, 2]))
-    bmcc = float(matthews_corrcoef(ht_n[mhn].astype(int), bayes_expected_mcc_decode(pn)))
-    print(format_metrics_line("ckpt3_atom_attn_v2", m, sec=time.monotonic() - t0) + f" | Clf LL={ll:.4f} BayesMCC={bmcc:.4f}", flush=True)
+    ll = float(log_loss(ht_n[mhn].astype(int), np.clip(oof_pr[nov_idx][mhn], 1e-6, 1.0)))
+    bmcc = float(matthews_corrcoef(ht_n[mhn].astype(int), bayes_expected_mcc_decode(oof_pr[nov_idx][mhn])))
+    print(format_metrics_line("atom_attn_cofold_net", m, sec=time.monotonic() - t0) + f" | Clf LL={ll:.4f} BayesMCC={bmcc:.4f}", flush=True)
     save_model_preds(
-        "ckpt3_atom_attn_v2", oof[nov_idx], te_reg.astype(np.float32),
+        "atom_attn_cofold_net", oof[nov_idx], te_reg.astype(np.float32),
         herg_probs_novel=oof_pr[nov_idx], herg_probs_test=te_pr.astype(np.float32),
     )
 
