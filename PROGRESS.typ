@@ -359,6 +359,19 @@
     clf_lb_err: 0.022,
     clf_lb_date: dt(2026, 12, 27, 5, 30),
   ),
+  (
+    date: dt(2026, 12, 27, 13, 35),
+    name: "2026-12-25-coadd-chembl37 (Option A: replace 5 >=0.01 legs on ckpt 3, linear metamodel)",
+    cv: "7-fold Butina novel",
+    reg_cv: 0.7162,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5186,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
 )
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
