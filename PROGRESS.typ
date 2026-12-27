@@ -372,6 +372,19 @@
     clf_lb_err: none,
     clf_lb_date: none,
   ),
+  (
+    date: dt(2026, 12, 27, 22, 55),
+    name: "2026-12-27-checkpoint3-upgrades (propagate 4 >=0.01 15-Boltz2+5-Chai1+15-AEV+selective nov35 legs)",
+    cv: "7-fold Butina novel",
+    reg_cv: 0.7149,
+    reg_lb: none,
+    reg_lb_err: none,
+    reg_lb_date: none,
+    clf_cv: 0.5197,
+    clf_lb: none,
+    clf_lb_err: none,
+    clf_lb_date: none,
+  ),
 )
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
